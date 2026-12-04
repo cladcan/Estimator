@@ -1,7 +1,8 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Pencil, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+import { Dialog, MetricCard, ProgressBar, StatusBadge, useHotkey } from '@/components/ui';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { money, slug } from '@/lib/calc';
 import { LINE_TYPES, SCOPES, type Lead } from '@/lib/types';
@@ -46,67 +47,112 @@ export default function Home() {
   const pickedRows = all.filter(r => picked.has(r.id) && !r.started);
   const toggle = (id: string) => setPicked(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
+  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  useHotkey('/', () => searchRef.current?.focus());
+  useHotkey('n', () => setShowNew(true), canEdit);
+  const qn = query.trim().toLowerCase();
+  const found = qn ? shown.filter(r => [r.name, r.client, r.ref, r.estimate_no].join(' ').toLowerCase().includes(qn)) : shown;
+  const meta = (r: Row) => [r.client, r.ref, r.estimate_no && `Wave #${r.estimate_no}`, SCOPES.find(s => s.id === r.scope)?.label].filter(Boolean).join(' · ');
+  const open = (r: Row) => router.push(`/jobs/${r.id}`);
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold mr-auto">CladCan Estimating Hub</h1>
-        <span className="text-sm text-green-700">{msg}</span>
-        <button className="btn" onClick={async () => { setMsg('Exporting…'); try { await exportAll(); setMsg(''); } catch (e) { setMsg(String(e)); } }}>Export all data</button>
-        {isOwner && <label className="btn cursor-pointer">Import data<input type="file" accept=".json" className="hidden" onChange={async e => {
-          const f = e.target.files?.[0]; if (!f) return; if (!confirm(`Import ${f.name}? Records with the same id are replaced; nothing is deleted.`)) return;
-          try { setMsg('Importing…'); setMsg(await importFile(f, setMsg)); load(); } catch (err) { setMsg('Import failed: ' + (err as Error).message); }
-        }} /></label>}
-        <Link className="btn" href="/catalogue">Catalogue</Link>
-        {canEdit && <button className="btn-primary" onClick={() => setShowNew(true)}>+ New estimate</button>}
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="mr-auto"><h1 className="page-title">Jobs</h1><p className="text-sm text-muted-foreground">Estimates, projects and the money behind them.</p></div>
+        {msg && <span className="text-sm text-muted-foreground" role="status">{msg}</span>}
+        <div className="flex flex-wrap gap-2">
+          <button className="btn" onClick={async () => { setMsg('Exporting…'); try { await exportAll(); setMsg(''); } catch (e) { setMsg(String(e)); } }}><Download size={15} aria-hidden />Export all data</button>
+          {isOwner && <label className="btn cursor-pointer focus-within:outline-2 focus-within:outline-ring"><Upload size={15} aria-hidden />Import data<input type="file" accept=".json" className="sr-only" onChange={async e => {
+            const f = e.target.files?.[0]; if (!f) return; if (!confirm(`Import ${f.name}? Records with the same id are replaced; nothing is deleted.`)) return;
+            try { setMsg('Importing…'); setMsg(await importFile(f, setMsg)); load(); } catch (err) { setMsg('Import failed: ' + (err as Error).message); }
+          }} /></label>}
+          {canEdit && <button className="btn-primary" onClick={() => setShowNew(true)} title="New estimate (N)"><Plus size={16} aria-hidden />New estimate</button>}
+        </div>
       </div>
 
-      {rows && rows.length === 0 && isOwner && <div className="card bg-amber-50 text-sm">The database is empty. Use <b>Import data</b> to load an export from the old hub, or start a new estimate.</div>}
+      {rows && rows.length === 0 && isOwner && <div className="card bg-warn-soft border-warn/30 text-sm">The database is empty. Use <b>Import data</b> to load an export from the old hub, or start a new estimate.</div>}
 
       <Snapshot s={snap} />
       <MoneySnapshot jobs={all} st={settings} />
 
-      <div className="card">
-        <h2 className="label mb-2">Project cost by category</h2>
-        <div className="grid md:grid-cols-3 gap-x-6 gap-y-2">
+      <section className="card" aria-labelledby="cat-h">
+        <h2 id="cat-h" className="label mb-3">Project cost by category</h2>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-3">
           {LINE_TYPES.map(t => { const c = catMap.get(t); const b = Number(c?.budget || 0), a = Number(c?.actual || 0); const pct = b ? a / b * 100 : a ? 100 : 0; return (
-            <div key={t} className="text-sm"><div className="flex justify-between"><span>{t}</span><span className="text-gray-600">{money(a, 0)} of {money(b, 0)}</span></div>
-              <div className="h-2 bg-gray-200 rounded"><div className={`h-2 rounded ${pct > 100 ? 'bg-red-500' : pct >= 90 ? 'bg-amber-500' : 'bg-blue-600'}`} style={{ width: `${Math.min(100, pct)}%` }} /></div></div>); })}
+            <div key={t} className="text-sm space-y-1"><div className="flex justify-between gap-2"><span className="font-medium">{t}</span><span className="num text-muted-foreground"><span className={a > b ? 'text-bad' : 'text-foreground'}>{money(a, 0)}</span> of {money(b, 0)}</span></div>
+              <ProgressBar pct={pct} label={`${t} budget used`} /></div>); })}
         </div>
-      </div>
+      </section>
 
-      <div className="card p-0 overflow-x-auto">
-        <div className="flex flex-wrap items-center gap-1 p-2 border-b">
-          {([['all', `All (${all.length})`], ['est', `Estimates (${snap.estCount})`], ['proj', `Projects (${snap.projCount})`]] as const).map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`btn ${tab === k ? 'bg-slate-900! text-white' : ''}`}>{l}</button>)}
-          {canEdit && pickedRows.length > 0 && <>
-            <span className="ml-auto text-sm text-gray-600">{pickedRows.length} selected</span>
-            <button className="btn" onClick={() => setPicked(new Set())}>Clear</button>
-            <button className="btn text-red-700!" onClick={() => setToDelete(pickedRows)}>Delete selected…</button>
-          </>}
+      <section className="card p-0 overflow-hidden" aria-label="Job list">
+        <div className="flex flex-wrap items-center gap-2 p-2.5 border-b">
+          <div className="inline-flex rounded-full bg-muted p-1" role="tablist" aria-label="Show">
+            {([['all', 'All', all.length], ['est', 'Estimates', snap.estCount], ['proj', 'Projects', snap.projCount]] as const).map(([k, l, n]) =>
+              <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`seg px-3 py-1 ${tab === k ? 'seg-on' : ''}`}>{l} <span className="num opacity-70">{n}</span></button>)}
+          </div>
+          <div className="relative flex-1 min-w-[12rem] max-w-sm">
+            <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" aria-hidden />
+            <input ref={searchRef} className="input pl-8 pr-8" type="search" placeholder="Search name, client or number" aria-label="Search jobs" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setQuery(''); }} />
+            <span className="kbd absolute right-2 top-1/2 -translate-y-1/2 hidden md:inline-flex" aria-hidden>/</span>
+          </div>
+          {canEdit && pickedRows.length > 0 && <div className="flex items-center gap-2 ml-auto">
+            <span className="text-sm text-muted-foreground">{pickedRows.length} selected</span>
+            <button className="btn-ghost" onClick={() => setPicked(new Set())}>Clear</button>
+            <button className="btn text-bad" onClick={() => setToDelete(pickedRows)}><Trash2 size={15} aria-hidden />Delete selected…</button>
+          </div>}
         </div>
+
+        {/* Table (tablet and up) */}
+        <div className="hidden md:block overflow-x-auto">
         <table className="w-full">
-          <thead className="border-b"><tr>
-            {canEdit && <th className="th w-8">{pickable.length > 0 && <input type="checkbox" aria-label="Select all estimates" checked={pickable.every(r => picked.has(r.id))} onChange={e => setPicked(e.target.checked ? new Set(pickable.map(r => r.id)) : new Set())} />}</th>}
-            <th className="th">Job</th><th className="th">Stage</th><th className="th text-right">Price</th><th className="th text-right">Budget</th><th className="th text-right">Actual</th><th className="th w-40">Spent</th><th className="th text-right">Left</th>{canEdit && <th className="th w-32" />}
+          <thead className="border-b bg-muted/40"><tr>
+            {canEdit && <th className="th w-10 pl-3">{pickable.length > 0 && <input type="checkbox" aria-label="Select all estimates" checked={pickable.every(r => picked.has(r.id))} onChange={e => setPicked(e.target.checked ? new Set(pickable.map(r => r.id)) : new Set())} />}</th>}
+            <th className={`th ${canEdit ? '' : 'pl-3'}`}>Job</th><th className="th">Stage</th><th className="th text-right">Price</th><th className="th text-right">Budget</th><th className="th text-right">Actual</th><th className="th w-40">Spent</th><th className="th text-right">Left</th>{canEdit && <th className="th w-24"><span className="sr-only">Actions</span></th>}
           </tr></thead>
           <tbody>
-            {shown.map(r => { const b = Number(r.budget), a = Number(r.actual), pct = b ? a / b * 100 : 0; return (
-              <tr key={r.id} tabIndex={0} className="border-b hover:bg-slate-50 cursor-pointer" onClick={() => router.push(`/jobs/${r.id}`)} onKeyDown={e => e.key === 'Enter' && router.push(`/jobs/${r.id}`)}>
-                {canEdit && <td className="td" onClick={e => e.stopPropagation()}>{!r.started && <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />}</td>}
-                <td className="td py-2"><div className="font-medium">{r.name}</div><div className="text-xs text-gray-500">{[r.client, r.ref, r.estimate_no && `Wave #${r.estimate_no}`, SCOPES.find(s => s.id === r.scope)?.label].filter(Boolean).join(' · ')}</div></td>
-                <td className="td"><span className={`pill ${r.started ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>{r.started ? 'Project' : 'Estimate'}</span></td>
-                <td className="td text-right">{money(r.started ? Number(r.contract_total) : Number(r.quoted), 0)}</td>
-                <td className="td text-right">{money(b, 0)}</td>
-                <td className="td text-right">{r.started ? money(a, 0) : '—'}</td>
-                <td className="td">{r.started && <div className="flex items-center gap-2"><div className="flex-1 h-2 bg-gray-200 rounded"><div className={`h-2 rounded ${pct > 100 ? 'bg-red-500' : pct >= 90 ? 'bg-amber-500' : 'bg-blue-600'}`} style={{ width: `${Math.min(100, pct)}%` }} /></div><span className="text-xs w-10 text-right">{pct.toFixed(0)}%</span></div>}</td>
-                <td className={`td text-right ${b - a < 0 ? 'text-red-600' : ''}`}>{r.started ? (b - a < 0 ? `${money(a - b, 0)} over` : money(b - a, 0)) : ''}</td>
-                {canEdit && <td className="td text-right whitespace-nowrap space-x-1" onClick={e => e.stopPropagation()}>
-                  <button className="btn-sm" title={`Rename ${r.name}`} aria-label={`Rename ${r.name}`} onClick={() => setToRename(r)}>Rename</button>
-                  {!r.started && <button className="btn-sm text-red-700" title={`Delete ${r.name}`} aria-label={`Delete ${r.name}`} onClick={() => setToDelete([r])}>Delete</button>}</td>}
+            {found.map(r => { const b = Number(r.budget), a = Number(r.actual), pct = b ? a / b * 100 : 0; return (
+              <tr key={r.id} tabIndex={0} className="group border-b last:border-b-0 hover:bg-hover/60 focus-visible:bg-hover/60 cursor-pointer" onClick={() => open(r)} onKeyDown={e => e.key === 'Enter' && open(r)}>
+                {canEdit && <td className="td pl-3" onClick={e => e.stopPropagation()}>{!r.started && <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />}</td>}
+                <td className={`td py-2.5 ${canEdit ? '' : 'pl-3'}`}><div className="font-medium group-hover:text-link">{r.name}</div><div className="meta">{meta(r)}</div></td>
+                <td className="td"><StatusBadge status={r.started ? 'project' : 'estimate'} /></td>
+                <td className="td text-right num">{money(r.started ? Number(r.contract_total) : Number(r.quoted), 0)}</td>
+                <td className="td text-right num">{money(b, 0)}</td>
+                <td className="td text-right num">{r.started ? money(a, 0) : <span className="text-muted-foreground">—</span>}</td>
+                <td className="td">{r.started && b > 0 && <ProgressBar pct={pct} showPct label={`${r.name} budget used`} />}</td>
+                <td className={`td text-right num ${b - a < 0 ? 'text-bad font-medium' : ''}`}>{r.started ? (b - a < 0 ? `${money(a - b, 0)} over` : money(b - a, 0)) : ''}</td>
+                {canEdit && <td className="td text-right whitespace-nowrap pr-2" onClick={e => e.stopPropagation()}>
+                  <span className="inline-flex gap-0.5 opacity-60 group-hover:opacity-100 group-focus-within:opacity-100">
+                  <button className="btn-icon" title={`Rename ${r.name}`} aria-label={`Rename ${r.name}`} onClick={() => setToRename(r)}><Pencil size={15} /></button>
+                  {!r.started && <button className="btn-icon danger" title={`Delete ${r.name}`} aria-label={`Delete ${r.name}`} onClick={() => setToDelete([r])}><Trash2 size={15} /></button>}</span></td>}
               </tr>); })}
-            {rows && !shown.length && <tr><td className="td p-6 text-gray-500" colSpan={9}>No jobs here yet.</td></tr>}
+            {rows && !found.length && <tr><td className="td p-8 text-center text-muted-foreground" colSpan={9}>{qn ? `No jobs match "${query}".` : 'No jobs here yet.'}</td></tr>}
+            {!rows && <tr><td className="td p-8 text-center text-muted-foreground" colSpan={9}>Loading jobs…</td></tr>}
           </tbody>
         </table>
-      </div>
+        </div>
+
+        {/* Cards (phones) */}
+        <ul className="md:hidden divide-y">
+          {found.map(r => { const b = Number(r.budget), a = Number(r.actual), pct = b ? a / b * 100 : 0; return (
+            <li key={r.id} className="flex gap-3 p-3">
+              {canEdit && <div className="pt-0.5 w-5 shrink-0">{!r.started && <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />}</div>}
+              <button className="flex-1 min-w-0 text-left space-y-1.5" onClick={() => open(r)}>
+                <div className="flex items-start gap-2"><span className="font-medium leading-snug mr-auto">{r.name}</span><StatusBadge status={r.started ? 'project' : 'estimate'} /></div>
+                <div className="meta">{meta(r)}</div>
+                <div className="flex items-baseline justify-between gap-2 text-sm">
+                  <span className="num font-semibold">{money(r.started ? Number(r.contract_total) : Number(r.quoted), 0)}</span>
+                  {r.started && <span className={`num text-xs ${b - a < 0 ? 'text-bad font-medium' : 'text-muted-foreground'}`}>{b - a < 0 ? `${money(a - b, 0)} over budget` : `${money(b - a, 0)} left`}</span>}
+                </div>
+                {r.started && b > 0 && <ProgressBar pct={pct} showPct size="sm" label={`${r.name} budget used`} />}
+              </button>
+              {canEdit && <div className="flex flex-col gap-1 shrink-0">
+                <button className="btn-icon" aria-label={`Rename ${r.name}`} onClick={() => setToRename(r)}><Pencil size={15} /></button>
+                {!r.started && <button className="btn-icon danger" aria-label={`Delete ${r.name}`} onClick={() => setToDelete([r])}><Trash2 size={15} /></button>}</div>}
+            </li>); })}
+          {rows && !found.length && <li className="p-6 text-center text-sm text-muted-foreground">{qn ? `No jobs match "${query}".` : 'No jobs here yet.'}</li>}
+        </ul>
+      </section>
       {showNew && <NewEstimate onClose={() => setShowNew(false)} onCreated={id => router.push(`/jobs/${id}`)} />}
       {toRename && <RenameJob row={toRename} onClose={() => setToRename(null)} onDone={name => { setRows(rs => rs && rs.map(x => x.id === toRename.id ? { ...x, name } : x)); setToRename(null); }} />}
       {toDelete && <DeleteEstimates rows={toDelete} onClose={() => setToDelete(null)} onDone={() => { setToDelete(null); setPicked(new Set()); load(); }} />}
@@ -162,19 +208,14 @@ function Snapshot({ s }: { s: Snap }) {
     ] },
   ];
   return (
-    <div className="grid lg:grid-cols-3 gap-3">
+    <div className="grid lg:grid-cols-3 gap-4">
       {groups.map(g => (
-        <div key={g.title} className="card space-y-2">
+        <section key={g.title} className="card space-y-3" aria-label={g.title}>
           <h2 className="label">{g.title}</h2>
           <div className="grid grid-cols-2 gap-2">
-            {g.tiles.map(t => (
-              <div key={t.l} className="rounded-md p-3" style={{ background: 'var(--sunk)' }}>
-                <div className="text-xs text-gray-600">{t.l}</div>
-                <div className={`text-xl font-semibold ${t.tone === 'bad' ? 'text-red-700' : t.tone === 'ok' ? 'text-green-700' : ''}`}>{t.v}</div>
-                {t.sub && <div className="text-[11px] text-gray-500 leading-tight mt-0.5">{t.sub}</div>}
-              </div>))}
+            {g.tiles.map(t => <MetricCard key={t.l} compact label={t.l} value={t.v} sub={t.sub} tone={t.tone} />)}
           </div>
-        </div>))}
+        </section>))}
     </div>
   );
 }
@@ -192,16 +233,13 @@ function RenameJob({ row, onClose, onDone }: { row: Row; onClose: () => void; on
     onDone(clean);
   };
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-start justify-center p-4 z-50" onClick={onClose}>
-      <form className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 space-y-3 mt-20" onClick={e => e.stopPropagation()} onSubmit={e => { e.preventDefault(); go(); }}>
-        <h2 className="text-lg font-semibold">Rename {row.started ? 'project' : 'estimate'}</h2>
-        <label className="text-sm block">Name<input className="input" autoFocus value={name} onChange={e => setName(e.target.value)} onFocus={e => e.target.select()} /></label>
-        {row.ref && <p className="text-xs text-gray-500">The number {row.ref} stays the same.{row.started ? ' No PIN is needed: only the name changes, not the budget.' : ''}</p>}
-        {err && <p className="text-sm text-red-600">{err}</p>}
+    <Dialog as="form" onSubmit={go} title={`Rename ${row.started ? 'project' : 'estimate'}`} onClose={onClose}>
+        <label className="text-sm font-medium block space-y-1"><span>Name</span><input className="input" autoFocus value={name} onChange={e => setName(e.target.value)} onFocus={e => e.target.select()} /></label>
+        {row.ref && <p className="meta">The number {row.ref} stays the same.{row.started ? ' No PIN is needed: only the name changes, not the budget.' : ''}</p>}
+        {err && <p className="text-sm text-bad" role="alert">{err}</p>}
         <div className="flex justify-end gap-2"><button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn-primary" disabled={busy || !clean}>{busy ? 'Saving…' : 'Rename'}</button></div>
-      </form>
-    </div>
+    </Dialog>
   );
 }
 
@@ -214,16 +252,13 @@ function DeleteEstimates({ rows, onClose, onDone }: { rows: Row[]; onClose: () =
     onDone();
   };
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-start justify-center p-4 z-50" onClick={onClose}>
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 space-y-3 mt-20" onClick={e => e.stopPropagation()}>
-        <h2 className="text-lg font-semibold text-red-700">Delete {rows.length === 1 ? 'estimate' : `${rows.length} estimates`}</h2>
+    <Dialog tone="danger" title={`Delete ${rows.length === 1 ? 'estimate' : `${rows.length} estimates`}`} onClose={onClose}>
         <ul className="text-sm list-disc pl-5 max-h-48 overflow-y-auto">{rows.map(r => <li key={r.id}>{r.name}{r.ref ? ` · ${r.ref}` : ''}</li>)}</ul>
-        <p className="text-sm text-gray-600">This removes {rows.length === 1 ? 'it' : 'them'} with all sections and lines. It can&apos;t be undone. Started projects can&apos;t be deleted here.</p>
-        {err && <p className="text-sm text-red-600">{err}</p>}
+        <p className="text-sm text-muted-foreground">This removes {rows.length === 1 ? 'it' : 'them'} with all sections and lines. It can&apos;t be undone. Started projects can&apos;t be deleted here.</p>
+        {err && <p className="text-sm text-bad" role="alert">{err}</p>}
         <div className="flex justify-end gap-2"><button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn-primary bg-red-700! hover:bg-red-800!" disabled={busy} onClick={go}>{busy ? 'Deleting…' : 'Delete permanently'}</button></div>
-      </div>
-    </div>
+          <button className="btn-danger" disabled={busy} onClick={go}>{busy ? 'Deleting…' : 'Delete permanently'}</button></div>
+    </Dialog>
   );
 }
 
@@ -260,25 +295,22 @@ function NewEstimate({ onClose, onCreated }: { onClose: () => void; onCreated: (
     onCreated(id);
   };
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-start justify-center p-4 z-50 overflow-y-auto" onClick={onClose}>
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl p-5 space-y-3 mt-10" onClick={e => e.stopPropagation()}>
-        <h2 className="text-lg font-semibold">New estimate</h2>
-        <div className="flex gap-2"><input className="input" placeholder="Search monday leads by name, client or phase" value={q} onChange={e => setQ(e.target.value)} />
-          <button className="btn" onClick={sync} disabled={syncing}>{syncing ? 'Refreshing…' : '↻ Refresh'}</button></div>
-        <div className="max-h-48 overflow-y-auto border rounded divide-y">
-          {list.map(l => <button key={l.id} onClick={() => pick(l)} className={`block w-full text-left px-2 py-1 text-sm hover:bg-slate-50 ${lead?.id === l.id ? 'bg-blue-50' : ''}`}>
-            <span className="font-medium">{l.name}</span> <span className="text-gray-500">· {l.client} · {l.phase}</span></button>)}
-          {!list.length && <div className="p-2 text-sm text-gray-500">No leads loaded. Refresh to pull the monday Jobs board, or type the details below.</div>}
+    <Dialog size="lg" title="New estimate" onClose={onClose}>
+        <div className="flex gap-2"><input className="input" aria-label="Search monday leads" placeholder="Search monday leads by name, client or phase" value={q} onChange={e => setQ(e.target.value)} />
+          <button className="btn" onClick={sync} disabled={syncing}><RefreshCw size={15} className={syncing ? 'animate-spin' : ''} aria-hidden />{syncing ? 'Refreshing…' : 'Refresh'}</button></div>
+        <div className="max-h-48 overflow-y-auto border rounded-md divide-y">
+          {list.map(l => <button key={l.id} onClick={() => pick(l)} aria-pressed={lead?.id === l.id} className={`block w-full text-left px-2.5 py-1.5 text-sm hover:bg-hover ${lead?.id === l.id ? 'bg-info-soft' : ''}`}>
+            <span className="font-medium">{l.name}</span> <span className="text-muted-foreground">· {l.client} · {l.phase}</span></button>)}
+          {!list.length && <div className="p-3 text-sm text-muted-foreground">No leads loaded. Refresh to pull the monday Jobs board, or type the details below.</div>}
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
-          <label className="text-sm">Job name *<input className="input" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
-          <label className="text-sm">Client<input className="input" value={f.client} onChange={e => setF({ ...f, client: e.target.value })} /></label>
-          <label className="text-sm">Wave estimate #<input className="input" value={f.estimate_no} onChange={e => setF({ ...f, estimate_no: e.target.value })} /></label>
-          <label className="text-sm">Scope<select className="input" value={f.scope} onChange={e => setF({ ...f, scope: e.target.value })}>{SCOPES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
+          <label className="text-sm font-medium space-y-1 block"><span>Job name <span className="text-bad" aria-hidden>*</span></span><input required className="input" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
+          <label className="text-sm font-medium space-y-1 block"><span>Client</span><input className="input" value={f.client} onChange={e => setF({ ...f, client: e.target.value })} /></label>
+          <label className="text-sm font-medium space-y-1 block"><span>Wave estimate #</span><input className="input" value={f.estimate_no} onChange={e => setF({ ...f, estimate_no: e.target.value })} /></label>
+          <label className="text-sm font-medium space-y-1 block"><span>Scope</span><select className="input" value={f.scope} onChange={e => setF({ ...f, scope: e.target.value })}>{SCOPES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
         </div>
-        {err && <p className="text-sm text-red-600">{err}</p>}
+        {err && <p className="text-sm text-bad" role="alert">{err}</p>}
         <div className="flex justify-end gap-2"><button className="btn" onClick={onClose}>Cancel</button><button className="btn-primary" onClick={create}>Create estimate</button></div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

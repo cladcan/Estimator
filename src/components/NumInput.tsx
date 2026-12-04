@@ -11,7 +11,7 @@ export default function NumInput({ value, auto, onChange, disabled, className = 
   useEffect(() => { if (!focus) setText(value === null || value === undefined ? '' : String(value)); }, [value, focus]);
   const isAuto = (value === null || value === undefined) && auto !== undefined && auto !== null;
   return (
-    <input className={`input text-right ${isAuto && !focus ? 'text-gray-400 italic' : ''} ${className}`} disabled={disabled} inputMode="decimal"
+    <input className={`input text-right ${isAuto && !focus ? 'text-muted-foreground/70 italic' : ''} ${className}`} disabled={disabled} inputMode="decimal"
       value={focus ? text : isAuto ? fmtN(auto, dec) : value === null || value === undefined ? '' : fmtN(value, dec)}
       placeholder={placeholder}
       onFocus={() => { setFocus(true); setText(value === null || value === undefined ? '' : String(value)); }}

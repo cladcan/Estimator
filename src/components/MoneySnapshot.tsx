@@ -2,7 +2,9 @@
 // Home: money received from clients, still owing, holdback held and paid to installers,
 // plus a spreadsheet of every payment in and out for the bookkeeper.
 import { useEffect, useMemo, useState } from 'react';
+import { FileSpreadsheet } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { MetricCard } from '@/components/ui';
 import { clientBalance, money, r2, toCsv } from '@/lib/calc';
 import { PAY_KINDS, PAY_METHODS, COST_METHODS, type Installer, type InstallerPayment, type Payment, type Settings } from '@/lib/types';
 
@@ -74,14 +76,12 @@ export default function MoneySnapshot({ jobs, st }: { jobs: JobRow[]; st: Settin
     { l: `Paid to installers in ${month}`, v: money(s.outMonth, 0), sub: `${money(s.outMonthCash, 0)} in cash · ${money(s.instLeft, 0)} still to pay on agreements` },
   ];
   return (
-    <div className="card space-y-2">
-      <div className="flex flex-wrap items-center gap-2"><h2 className="label mr-auto">Money in and out</h2>{msg && <span className="text-sm text-[var(--muted)]">{msg}</span>}
-        <button className="btn" disabled={!ready} onClick={exportCsv} title="Every client payment, installer payment and cost with a payment method, for Wave or the accountant">Export payments (CSV)</button></div>
+    <section className="card space-y-3" aria-label="Money in and out">
+      <div className="flex flex-wrap items-center gap-2"><h2 className="label mr-auto">Money in and out</h2>{msg && <span className="text-sm text-muted-foreground" role="status">{msg}</span>}
+        <button className="btn" disabled={!ready} onClick={exportCsv} title="Every client payment, installer payment and cost with a payment method, for Wave or the accountant"><FileSpreadsheet size={15} aria-hidden />Export payments (CSV)</button></div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        {tiles.map(t => <div key={t.l} className="rounded-md p-3" style={{ background: 'var(--sunk)' }}>
-          <div className="text-xs text-gray-600">{t.l}</div><div className="text-xl font-semibold">{ready ? t.v : '…'}</div>
-          {t.sub && ready && <div className="text-[11px] text-gray-500 leading-tight mt-0.5">{t.sub}</div>}</div>)}
+        {tiles.map(t => <MetricCard key={t.l} compact label={t.l} value={ready ? t.v : '…'} sub={ready ? t.sub : undefined} />)}
       </div>
-    </div>
+    </section>
   );
 }

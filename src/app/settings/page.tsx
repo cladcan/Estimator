@@ -29,22 +29,23 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-4 max-w-4xl">
+      <div><h1 className="page-title">Settings</h1><p className="text-sm text-muted-foreground">Rates, defaults, integrations and who can see what.</p></div>
       <section className="card space-y-3">
-        <h2 className="font-semibold">Rates and defaults</h2>
+        <h2 className="text-lg font-semibold">Rates and defaults</h2>
         <div className="grid sm:grid-cols-3 gap-3">
           {NUMS.map(([k, l]) => <label key={k} className="text-sm">{l}<NumInput value={s[k] as number | null} onChange={x => setS({ ...s, [k]: x ?? (k === 'commission_pct' ? null : 0) })} /></label>)}
         </div>
-        {LISTS.map(([k, l]) => <label key={k} className="text-sm block">{l} <span className="text-xs text-gray-500">(comma separated)</span>
+        {LISTS.map(([k, l]) => <label key={k} className="text-sm block">{l} <span className="text-xs text-muted-foreground">(comma separated)</span>
           <input className="input" value={(s[k] as string[]).join(', ')} onChange={e => setS({ ...s, [k]: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} /></label>)}
         <label className="text-sm block">Default Wave notes / terms<textarea className="input" rows={5} value={s.wave_terms} onChange={e => setS({ ...s, wave_terms: e.target.value })} /></label>
-        <h3 className="font-semibold pt-2">monday.com</h3>
-        <p className="text-xs text-gray-500">The API key itself is kept on the server (MONDAY_API_KEY in Vercel). Column ids are found in monday under each column&apos;s menu → &quot;Copy column ID&quot;.</p>
+        <h3 className="label pt-2">monday.com</h3>
+        <p className="text-xs text-muted-foreground">The API key itself is kept on the server (MONDAY_API_KEY in Vercel). Column ids are found in monday under each column&apos;s menu → &quot;Copy column ID&quot;.</p>
         <div className="grid sm:grid-cols-3 gap-3">
           <label className="text-sm">Jobs board id<input className="input" value={s.monday_board_id || ''} onChange={e => setS({ ...s, monday_board_id: e.target.value || null })} /></label>
           {['client', 'phase', 'priority', 'owner', 'drive', 'quoted', 'estimate'].map(c => (
             <label key={c} className="text-sm">{c} column id<input className="input" value={s.monday_columns[c] || ''} onChange={e => setS({ ...s, monday_columns: { ...s.monday_columns, [c]: e.target.value } })} /></label>))}
         </div>
-        <button className="btn-primary" onClick={save}>Save settings</button> <span className="text-sm text-green-700">{msg}</span>
+        <button className="btn-primary" onClick={save}>Save settings</button> <span className="text-sm text-ok">{msg}</span>
       </section>
 
       <People me={email} />
@@ -109,15 +110,15 @@ function People({ me }: { me: string }) {
 
   return (
     <section className="card space-y-3">
-      <h2 className="font-semibold">People and access</h2>
-      <p className="text-xs text-gray-500">Admins see everything, including Settings and this list. For everyone else, pick per page: Can edit, View only, or No access (the page is hidden). People with no access to Jobs can&apos;t see any job or its numbers.</p>
+      <h2 className="text-lg font-semibold">People and access</h2>
+      <p className="text-xs text-muted-foreground">Admins see everything, including Settings and this list. For everyone else, pick per page: Can edit, View only, or No access (the page is hidden). People with no access to Jobs can&apos;t see any job or its numbers.</p>
       <table className="w-full"><thead><tr><th className="th">Person</th><th className="th">Access</th><th></th></tr></thead><tbody>
         {members.map(m => { const admin = m.role === 'owner'; const a = accessOf(m.role, m.access); return (
-          <tr key={m.email} className="border-t align-top"><td className="td">{toUser(m.email)}{m.email === me && <span className="text-xs text-gray-500"> (you)</span>}</td>
+          <tr key={m.email} className="border-t align-top"><td className="td">{toUser(m.email)}{m.email === me && <span className="text-xs text-muted-foreground"> (you)</span>}</td>
             <td className="td"><AccessPicker admin={admin} access={a} disabled={m.email === me} onChange={(ad, ac) => update(m, ad, ac)} /></td>
             <td className="td text-right whitespace-nowrap space-x-2">{m.email !== me && <>
               <button className="text-sm underline" onClick={() => resetLink(m)}>Password link</button>
-              <button className="text-red-600 text-sm" onClick={async () => { if (confirm(`Remove ${toUser(m.email)}'s access?`)) { await supabase.from('members').delete().eq('email', m.email); load(); } }}>Remove</button></>}</td></tr>); })}
+              <button className="text-bad text-sm" onClick={async () => { if (confirm(`Remove ${toUser(m.email)}'s access?`)) { await supabase.from('members').delete().eq('email', m.email); load(); } }}>Remove</button></>}</td></tr>); })}
       </tbody></table>
 
       <div className="border-t pt-3 space-y-2">
@@ -132,9 +133,9 @@ function People({ me }: { me: string }) {
         </div>
         <AccessPicker admin={nu.admin} access={nu.access} onChange={(admin, access) => setNu({ ...nu, admin, access })} />
         <button className="btn-primary" disabled={busy || !nu.user || (nu.mode === 'password' && nu.password.length < 8)} onClick={add}>{busy ? 'Adding…' : nu.mode === 'invite' ? 'Add and send invite' : 'Add person'}</button>
-        <p className="text-xs text-gray-500">{nu.mode === 'invite' ? 'They get an email with a link to choose a password, then sign in with their email.' : `Passwords need at least 8 characters. A username signs in as username@${process.env.NEXT_PUBLIC_USERNAME_DOMAIN || 'hub.cladcan.ca'}; no email is sent.`}</p>
+        <p className="text-xs text-muted-foreground">{nu.mode === 'invite' ? 'They get an email with a link to choose a password, then sign in with their email.' : `Passwords need at least 8 characters. A username signs in as username@${process.env.NEXT_PUBLIC_USERNAME_DOMAIN || 'hub.cladcan.ca'}; no email is sent.`}</p>
       </div>
-      {(msg || err) && <p className={`text-sm ${err ? 'text-red-600' : 'text-green-700'}`}>{err || msg}</p>}
+      {(msg || err) && <p className={`text-sm ${err ? 'text-bad' : 'text-ok'}`}>{err || msg}</p>}
       {link && <div className="flex gap-2 items-center"><input className="input text-xs" readOnly value={link.url} onFocus={e => e.target.select()} />
         <button className="btn-sm" onClick={() => navigator.clipboard.writeText(link.url)}>Copy</button></div>}
     </section>
