@@ -38,6 +38,13 @@ export type Job = {
   monday_id: string | null; monday_url: string | null; monday_contact_id: string | null; drive: string | null;
   contract: number; mode: 'estimation' | 'project'; pr: PR; wave: Wave; quoted: number; tax: number | null;
   started: string | null; started_by: string | null; approved_at: string | null; created_at: string; updated_at: string; updated_by: string | null;
+  /** Part of the price (before HST) the client agreed to pay in cash. null/0 = none. */
+  cash_agreed?: number | null;
+  /** Holdback % the client keeps until it is released. null = no holdback. */
+  holdback_pct?: number | null;
+  /** The project record: real start and closing dates on site, site and client contact. */
+  start_date?: string | null; closed_date?: string | null; site_address?: string | null;
+  client_phone?: string | null; client_email?: string | null; record_notes?: string | null;
 };
 export type ChangeOrder = { id: string; job_id: string; opened_at: string; issued: string | null; type: 'client' | 'internal' | null; price: number; note: string | null };
 export type Section = {
@@ -58,7 +65,9 @@ export type Cost = { id: string; job_id: string; line_id: string; section_id: st
   /** true = qty × rate was typed as printed on the receipt, tax included; amount is then the pre-tax part. */
   tax_in: boolean;
   /** Tax paid on this cost, kept apart so actuals compare pre-tax against the pre-tax budget. */
-  tax: number };
+  tax: number;
+  /** How it was paid (cash, cheque, etransfer, card, account, other). null = not recorded. */
+  method?: string | null };
 
 export type LibItem = { name: string; type: LineType; role?: LineRole; rate?: number | null; qty?: number | null; unit?: string | null };
 export type LibPreset = { id: string; name: string; items: LibItem[]; sheetSqft?: number | null; ctext?: string | null };
@@ -85,4 +94,27 @@ export type Attachment = {
   id: string; job_id: string; cost_id: string | null; path: string; name: string; mime: string | null; size: number | null;
   supplier: string | null; invoice_no: string | null; date: string | null; amount: number | null; note: string | null; source: string | null;
   created_at: string; created_by: string | null;
+  /** Set when this file is the receipt for a client payment or an installer payment. */
+  payment_id?: string | null; installer_payment_id?: string | null;
 };
+
+export type PayMethod = 'cash' | 'cheque' | 'etransfer' | 'card' | 'other';
+export const PAY_METHODS: { id: PayMethod; label: string }[] = [
+  { id: 'cash', label: 'Cash' }, { id: 'cheque', label: 'Cheque' }, { id: 'etransfer', label: 'E-transfer' }, { id: 'card', label: 'Card' }, { id: 'other', label: 'Other' },
+];
+/** Costs can also go on a supplier account. */
+export const COST_METHODS: { id: string; label: string }[] = [...PAY_METHODS.slice(0, 4), { id: 'account', label: 'On account' }, PAY_METHODS[4]];
+export type PayKind = 'deposit' | 'progress' | 'final' | 'change_order' | 'holdback' | 'other';
+export const PAY_KINDS: { id: PayKind; label: string }[] = [
+  { id: 'deposit', label: 'Deposit' }, { id: 'progress', label: 'Progress' }, { id: 'final', label: 'Final' },
+  { id: 'change_order', label: 'Change order' }, { id: 'holdback', label: 'Holdback release' }, { id: 'other', label: 'Other' },
+];
+/** Money received from the client. amount includes HST; hst is the HST part of it. */
+export type Payment = { id: string; job_id: string; date: string; amount: number; hst: number; method: PayMethod; kind: PayKind; ref: string | null; note: string | null; created_at?: string; created_by?: string | null };
+export type Installer = {
+  id: string; job_id: string; pos: number; name: string; company: string | null; phone: string | null; email: string | null;
+  hst_no: string | null; wsib: string | null; agreed: number | null; agreed_tax_in: boolean; basis: string | null;
+  start_date: string | null; end_date: string | null; note: string | null;
+};
+/** Money paid to an installer. amount includes HST if they charged it; hst is that part. */
+export type InstallerPayment = { id: string; job_id: string; installer_id: string; date: string; amount: number; hst: number; method: PayMethod; ref: string | null; note: string | null };

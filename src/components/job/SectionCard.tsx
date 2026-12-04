@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { coLabel, fmtN, isSubtrade, lineMk, money, r2, costSplit } from '@/lib/calc';
-import { LINE_ROLES, LINE_TYPES, type Line, type Section } from '@/lib/types';
+import { COST_METHODS, LINE_ROLES, LINE_TYPES, type Line, type Section } from '@/lib/types';
 import NumInput from '@/components/NumInput';
 import TextInput from '@/components/TextInput';
 import { blankLine } from '@/hooks/useJob';
@@ -207,7 +207,7 @@ function LineRow({ v, l, sec, editable, estEditable, phaseAll, jobArea }: { v: J
       <tr className="bg-slate-50"><td colSpan={cols} className="px-8 py-2">
         <div className="text-xs text-gray-500 mb-1">Cost breakdown (added on top of the line&apos;s own actual). Tick &ldquo;incl. HST&rdquo; when the qty × rate you type is the receipt total with tax; only the pre-tax part counts against the budget.</div>
         <table className="w-full max-w-4xl"><tbody>
-          {costs.length > 0 && <tr className="text-[10px] uppercase text-gray-400"><td className="px-2">Invoice / description</td><td className="px-2">Qty</td><td className="px-2">Rate</td><td className="px-2">Tax</td><td className="px-2 text-right">Pre-tax</td><td className="px-2">Date</td><td /></tr>}
+          {costs.length > 0 && <tr className="text-[10px] uppercase text-gray-400"><td className="px-2">Invoice / description</td><td className="px-2">Qty</td><td className="px-2">Rate</td><td className="px-2">Tax</td><td className="px-2 text-right">Pre-tax</td><td className="px-2">Date</td><td className="px-2">Paid by</td><td /></tr>}
           {costs.map(c => {
             const split = (p: { qty?: number | null; rate?: number | null; tax_in?: boolean }) => {
               const qty = p.qty !== undefined ? p.qty : c.qty, rate = p.rate !== undefined ? p.rate : c.rate, tax_in = p.tax_in ?? c.tax_in;
@@ -222,6 +222,9 @@ function LineRow({ v, l, sec, editable, estEditable, phaseAll, jobArea }: { v: J
                 <input type="checkbox" disabled={!editable} checked={!!c.tax_in} onChange={ev => api.patchCost(c.id, split({ tax_in: ev.target.checked }))} />incl. HST</label></td>
               <td className="td w-32 text-right">{money(tx(Number(c.amount)))}{Number(c.tax) > 0 && <div className="text-[10px] text-gray-500">+ {money(Number(c.tax))} HST</div>}</td>
               <td className="td w-36"><input className="input" type="date" disabled={!editable} value={c.date || ''} onChange={ev => api.patchCost(c.id, { date: ev.target.value || null })} /></td>
+              <td className="td w-32"><select className="input" disabled={!editable} value={c.method || ''} title="How this cost was paid" onChange={ev => api.patchCost(c.id, { method: ev.target.value || null })}>
+                <option value="">—</option>{COST_METHODS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
+                {c.method === 'cash' && v.receiptCostIds && !v.receiptCostIds.has(c.id) && <div className="text-[10px] text-[var(--warn)]">no receipt on file</div>}</td>
               <td className="td w-6">{editable && <button className="text-red-500" onClick={() => api.deleteCost(c.id)}>×</button>}</td>
             </tr>); })}
         </tbody></table>

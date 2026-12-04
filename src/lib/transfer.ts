@@ -2,14 +2,17 @@
 import { supabase } from './supabase';
 import { convertOldHub } from './hubConvert';
 
-const TABLES = ['settings', 'library', 'brands', 'suppliers', 'catalog', 'catalog_log', 'leads', 'jobs', 'change_orders', 'sections', 'phases', 'lines', 'costs', 'attachments'] as const;
-const ORDER = ['library', 'brands', 'suppliers', 'catalog', 'leads', 'jobs', 'change_orders', 'sections', 'phases', 'lines', 'costs', 'attachments'] as const;
+const TABLES = ['settings', 'library', 'brands', 'suppliers', 'catalog', 'catalog_log', 'leads', 'jobs', 'change_orders', 'sections', 'phases', 'lines', 'costs', 'payments', 'installers', 'installer_payments', 'attachments'] as const;
+const ORDER = ['library', 'brands', 'suppliers', 'catalog', 'leads', 'jobs', 'change_orders', 'sections', 'phases', 'lines', 'costs', 'payments', 'installers', 'installer_payments', 'attachments'] as const;
+/** Added by supabase/add-payments.sql: skipped on a database that has not run it yet. */
+const OPTIONAL = new Set<string>(['payments', 'installers', 'installer_payments']);
+const missingTable = (m: string) => /relation|does not exist|schema cache/i.test(m);
 
 async function fetchAll(table: string) {
   const out: unknown[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase.from(table).select('*').range(from, from + 999);
-    if (error) throw new Error(`${table}: ${error.message}`);
+    if (error) { if (OPTIONAL.has(table) && missingTable(error.message)) return out; throw new Error(`${table}: ${error.message}`); }
     out.push(...(data || [])); if (!data || data.length < 1000) break;
   }
   return out;
@@ -41,6 +44,7 @@ export async function importFile(file: File, progress: (m: string) => void): Pro
   if (tables.settings?.length) await upsert('settings', tables.settings, progress);
   for (const t of ORDER) {
     let rows = tables[t] || [];
+    if (OPTIONAL.has(t) && !rows.length) continue;
     if (t === 'lines') rows = rows.map(r => ({ ...r, of_line: null, proj_amount: undefined }));
     await upsert(t, rows, progress);
   }

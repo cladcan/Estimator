@@ -100,6 +100,8 @@ create table if not exists jobs (
   wave jsonb not null default '{}'::jsonb,           -- {customer,date,expiry,notes,groups}
   quoted numeric not null default 0,
   tax numeric,                                       -- fraction 0..1; null = company default
+  cash_agreed numeric,                               -- part of the price (before HST) agreed to be paid in cash
+  holdback_pct numeric,                              -- holdback the client keeps until released; null = none
   started timestamptz, started_by text, pin_hash text, approved_at timestamptz,
   created_at timestamptz default now(), created_by text default (auth.jwt() ->> 'email'),
   updated_at timestamptz default now(), updated_by text
@@ -195,6 +197,54 @@ create table if not exists costs (
 );
 alter table costs add column if not exists tax_in boolean not null default false;
 alter table costs add column if not exists tax numeric not null default 0;
+alter table costs add column if not exists method text;   -- how it was paid: cash, cheque, etransfer, card, account, other
+alter table jobs add column if not exists cash_agreed numeric;
+alter table jobs add column if not exists holdback_pct numeric;
+alter table jobs add column if not exists start_date date;      -- real start on site
+alter table jobs add column if not exists closed_date date;     -- closing / completion date
+alter table jobs add column if not exists site_address text;
+alter table jobs add column if not exists client_phone text;
+alter table jobs add column if not exists client_email text;
+alter table jobs add column if not exists record_notes text;
+
+-- ───────── Payments received from the client ─────────
+create table if not exists payments (
+  id text primary key,
+  job_id text not null references jobs(id) on delete cascade,
+  date date not null default current_date,
+  amount numeric not null default 0,                 -- received, HST included
+  hst numeric not null default 0,                    -- the HST part of amount
+  method text not null default 'etransfer' check (method in ('cash','cheque','etransfer','card','other')),
+  kind text not null default 'progress' check (kind in ('deposit','progress','final','change_order','holdback','other')),
+  ref text, note text,
+  created_at timestamptz default now(), created_by text default (auth.jwt() ->> 'email')
+);
+create index if not exists payments_job on payments(job_id);
+
+-- ───────── Installers on a job, and payments made to them ─────────
+create table if not exists installers (
+  id text primary key,
+  job_id text not null references jobs(id) on delete cascade,
+  pos numeric not null default 0,
+  name text not null default '',
+  company text, phone text, email text,
+  hst_no text, wsib text,
+  agreed numeric, agreed_tax_in boolean not null default false, basis text,
+  start_date date, end_date date, note text,
+  created_at timestamptz default now(), created_by text default (auth.jwt() ->> 'email')
+);
+create index if not exists installers_job on installers(job_id);
+create table if not exists installer_payments (
+  id text primary key,
+  job_id text not null references jobs(id) on delete cascade,
+  installer_id text not null references installers(id) on delete cascade,
+  date date not null default current_date,
+  amount numeric not null default 0, hst numeric not null default 0,
+  method text not null default 'etransfer' check (method in ('cash','cheque','etransfer','card','other')),
+  ref text, note text,
+  created_at timestamptz default now(), created_by text default (auth.jwt() ->> 'email')
+);
+create index if not exists installer_payments_job on installer_payments(job_id);
 create index if not exists costs_job on costs(job_id);
 
 -- ───────── Invoices and receipts (files live in the private "invoices" storage bucket) ─────────
@@ -210,6 +260,8 @@ create table if not exists attachments (
   created_at timestamptz default now(), created_by text default (auth.jwt() ->> 'email')
 );
 create index if not exists attachments_job on attachments(job_id);
+alter table attachments add column if not exists payment_id text references payments(id) on delete cascade;  -- receipt kept with a client payment
+alter table attachments add column if not exists installer_payment_id text references installer_payments(id) on delete cascade;
 
 -- Keep lines.proj_amount = act_amount + its breakdown costs.
 create or replace function refresh_proj_amount(p_line text) returns void language sql security definer set search_path = public as $$
@@ -298,7 +350,7 @@ group by l.type;
 
 -- ───────── Row-level security ─────────
 do $$ declare t text; begin
-  foreach t in array array['settings','library','brands','suppliers','catalog','catalog_log','leads','jobs','change_orders','sections','phases','lines','costs','attachments'] loop
+  foreach t in array array['settings','library','brands','suppliers','catalog','catalog_log','leads','jobs','change_orders','sections','phases','lines','costs','attachments','payments','installers','installer_payments'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists read_members on %I', t);
     execute format('drop policy if exists write_editors on %I', t);
@@ -338,7 +390,7 @@ create policy invoices_delete on storage.objects for delete to authenticated usi
 
 -- ───────── Live updates ─────────
 do $$ declare t text; begin
-  foreach t in array array['jobs','sections','lines','costs','phases','change_orders'] loop
+  foreach t in array array['jobs','sections','lines','costs','phases','change_orders','payments','installers','installer_payments'] loop
     if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
        and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = t) then
       execute format('alter publication supabase_realtime add table %I', t);

@@ -1,0 +1,185 @@
+'use client';
+// The project record and the money in and out of a job: client payments against the agreed
+// cash / non-cash split, holdback, installers and what was paid to them.
+import { useState } from 'react';
+import { clientBalance, hstOf, installerBalance, money, r2 } from '@/lib/calc';
+import { PAY_KINDS, PAY_METHODS, type Attachment, type Cost, type Job, type PayMethod, type PayKind } from '@/lib/types';
+import type { MoneyApi, MoneyData } from '@/hooks/useMoney';
+import TextInput from '@/components/TextInput';
+import NumInput from '@/components/NumInput';
+
+type Money = { m: MoneyData; api: MoneyApi; error: string; needsSetup: boolean };
+const SETUP = 'Payments and installers are not set up yet: run supabase/add-payments.sql in Supabase.';
+const today = () => new Date().toISOString().slice(0, 10);
+
+function Head({ title, open, setOpen, right }: { title: string; open: boolean; setOpen: (o: boolean) => void; right?: React.ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-3"><button className="label" onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} {title}</button>{right}</div>;
+}
+function Stat({ l, v, sub, tone }: { l: string; v: string; sub?: string; tone?: 'ok' | 'bad' | 'warn' }) {
+  const c = tone === 'bad' ? 'text-[var(--bad)]' : tone === 'ok' ? 'text-[var(--ok)]' : tone === 'warn' ? 'text-[var(--warn)]' : '';
+  return <div className="tile"><div className="label">{l}</div><div className={`text-xl font-semibold ${c}`}>{v}</div>{sub && <div className="text-xs text-[var(--muted)]">{sub}</div>}</div>;
+}
+function Receipts({ files, editable, onAdd, onView }: { files: Attachment[]; editable: boolean; onAdd: (f: File) => void; onView: (a: Attachment) => void }) {
+  return <span className="flex flex-wrap items-center gap-1">
+    {files.map(a => <button key={a.id} className="text-[var(--accent)] underline text-xs" title={a.name} onClick={() => onView(a)}>{a.mime === 'application/pdf' ? '📄' : '🖼️'} receipt</button>)}
+    {editable && <label className="btn-sm cursor-pointer" title="Add a photo or PDF of the receipt">+ file<input type="file" accept="image/*,application/pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) onAdd(f); e.target.value = ''; }} /></label>}
+  </span>;
+}
+const MethodSelect = ({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (v: PayMethod) => void }) =>
+  <select className="input w-28" disabled={disabled} value={value} onChange={e => onChange(e.target.value as PayMethod)}>{PAY_METHODS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select>;
+
+// ───── Project record ─────
+export function ProjectRecordPanel({ job, editable, patchJob }: { job: Job; editable: boolean; patchJob: (p: Partial<Job>) => unknown }) {
+  const [open, setOpen] = useState(true);
+  const startedOn = job.started ? job.started.slice(0, 10) : '';
+  const status = job.closed_date ? `Closed ${job.closed_date}` : job.start_date || job.started ? 'Running' : '';
+  const date = (label: string, key: 'start_date' | 'closed_date', hint?: string) => (
+    <label className="text-sm text-[var(--ink2)] flex flex-col gap-1">{label}
+      <input type="date" className="input w-40" disabled={!editable} value={job[key] || ''} onChange={e => patchJob({ [key]: e.target.value || null })} />
+      {hint && <span className="text-xs text-[var(--muted)]">{hint}</span>}</label>
+  );
+  return (
+    <div className="card space-y-3">
+      <Head title="Project record" open={open} setOpen={setOpen} right={status && <span className={`pill ${job.closed_date ? 'bg-gray-100 text-gray-700' : 'bg-green-100 text-green-800'}`}>{status}</span>} />
+      {open && <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {date('Start date on site', 'start_date', !job.start_date && startedOn ? `Started in the app on ${startedOn}` : undefined)}
+        {date('Closing date', 'closed_date', 'When the job was finished and closed')}
+        <label className="text-sm text-[var(--ink2)] flex flex-col gap-1 lg:col-span-2">Site address<TextInput value={job.site_address ?? null} disabled={!editable} onChange={v => patchJob({ site_address: v || null })} /></label>
+        <label className="text-sm text-[var(--ink2)] flex flex-col gap-1">Client phone<TextInput value={job.client_phone ?? null} disabled={!editable} onChange={v => patchJob({ client_phone: v || null })} /></label>
+        <label className="text-sm text-[var(--ink2)] flex flex-col gap-1">Client email<TextInput value={job.client_email ?? null} disabled={!editable} onChange={v => patchJob({ client_email: v || null })} /></label>
+        <label className="text-sm text-[var(--ink2)] flex flex-col gap-1 lg:col-span-2">Notes<TextInput value={job.record_notes ?? null} disabled={!editable} placeholder="Anything to remember about this job" onChange={v => patchJob({ record_notes: v || null })} /></label>
+      </div>}
+    </div>
+  );
+}
+
+// ───── Client payments ─────
+export function ClientPaymentsPanel({ job, contractTotal, rate, editable, patchJob, money: mo }: { job: Job; contractTotal: number; rate: number; editable: boolean; patchJob: (p: Partial<Job>) => unknown; money: Money }) {
+  const [open, setOpen] = useState(true);
+  const { m, api } = mo;
+  const pays = [...m.payments].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const b = clientBalance(contractTotal, job.cash_agreed, rate, job.holdback_pct, pays);
+  const hasCash = Number(job.cash_agreed) > 0;
+  const pct = r2(rate * 100);
+  const filesFor = (id: string) => m.files.filter(f => f.payment_id === id);
+  const can = editable && !mo.needsSetup;
+  return (
+    <div className="card space-y-3">
+      <Head title={`Client payments (${pays.length})`} open={open} setOpen={setOpen} right={<>
+        <span className="text-sm text-[var(--ink2)]">{money(b.received)} received of {money(b.total)}</span>
+        {can && <button className="btn ml-auto" onClick={() => api.addPayment({ method: hasCash && b.cashLeft > 0 && b.otherLeft <= 0 ? 'cash' : 'etransfer', kind: pays.length ? 'progress' : 'deposit' })}>+ Payment received</button>}
+      </>} />
+      {mo.needsSetup && <div className="text-sm text-[var(--warn)]">{SETUP}</div>}
+      {mo.error && <div className="text-sm text-[var(--bad)]">{mo.error}</div>}
+      {open && <>
+        <div className="flex flex-wrap items-end gap-4 text-sm text-[var(--ink2)]">
+          <label className="flex flex-col gap-1">Agreed in cash (before HST)
+            <NumInput className="w-36" value={job.cash_agreed ?? null} disabled={!editable} onChange={v => patchJob({ cash_agreed: v })} /></label>
+          <div className="pb-1">Price {money(contractTotal)} + {pct}% HST = <b>{money(b.total)}</b>
+            {hasCash && <> · cash part <b>{money(b.cashTotal)}</b> · cheque / e-transfer / card part <b>{money(b.otherTotal)}</b> (both with HST)</>}</div>
+          <label className="flex items-center gap-2 pb-1"><input type="checkbox" disabled={!editable} checked={job.holdback_pct != null} onChange={e => patchJob({ holdback_pct: e.target.checked ? 10 : null })} />Client keeps a holdback</label>
+          {job.holdback_pct != null && <label className="flex items-center gap-1 pb-1"><NumInput className="w-16" value={job.holdback_pct} disabled={!editable} onChange={v => patchJob({ holdback_pct: v ?? 0 })} />%</label>}
+        </div>
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+          <Stat l="Received" v={money(b.received)} sub={`${money(b.receivedCash)} cash · ${money(b.receivedOther)} other`} />
+          <Stat l="Still owing" v={money(b.owing)} tone={b.owing > 0.005 ? 'warn' : b.owing < -0.005 ? 'bad' : 'ok'} sub={b.owing < -0.005 ? 'more received than the price: check the payments' : b.holdbackHeld > 0 ? `${money(b.dueNow)} due now · ${money(b.holdbackHeld)} holdback` : undefined} />
+          {hasCash
+            ? <Stat l="Left by method" v={`${money(b.cashLeft)} cash`} sub={`${money(b.otherLeft)} cheque / e-transfer / card`} tone={b.cashLeft < -0.005 || b.otherLeft < -0.005 ? 'bad' : undefined} />
+            : <Stat l="Holdback" v={money(b.holdbackHeld)} sub={job.holdback_pct != null ? `${job.holdback_pct}% of ${money(b.total)} · ${money(b.holdbackReleased)} released` : 'no holdback on this job'} />}
+          <Stat l="HST collected" v={money(b.hstCollected)} sub={`of ${money(b.hstTotal)} HST on the price`} />
+        </div>
+        {pays.length > 0 ? <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead><tr className="text-left text-[var(--muted)]"><th className="py-1 pr-2">Date</th><th className="pr-2">Received (incl. HST)</th><th className="pr-2">HST part</th><th className="pr-2">Method</th><th className="pr-2">For</th><th className="pr-2">Cheque / ref / receipt #</th><th className="pr-2">Note</th><th className="pr-2">Receipt</th><th /></tr></thead>
+          <tbody>{pays.map(p => (
+            <tr key={p.id} className={`border-t border-[var(--line)] ${p.method === 'cash' ? 'bg-amber-50/50' : ''}`}>
+              <td className="py-1 pr-2"><input type="date" className="input w-36" disabled={!can} value={p.date || ''} onChange={e => api.patchPayment(p.id, { date: e.target.value || today() })} /></td>
+              <td className="pr-2"><NumInput className="w-32" value={p.amount} disabled={!can} onChange={v => api.patchPayment(p.id, { amount: v ?? 0, hst: hstOf(v, rate) })} /></td>
+              <td className="pr-2 text-right text-[var(--ink2)]">{money(Number(p.hst))}</td>
+              <td className="pr-2"><MethodSelect value={p.method} disabled={!can} onChange={method => api.patchPayment(p.id, { method })} /></td>
+              <td className="pr-2"><select className="input w-36" disabled={!can} value={p.kind} onChange={e => api.patchPayment(p.id, { kind: e.target.value as PayKind })}>{PAY_KINDS.map(k => <option key={k.id} value={k.id}>{k.label}</option>)}</select></td>
+              <td className="pr-2"><TextInput className="w-32" value={p.ref} disabled={!can} onChange={v => api.patchPayment(p.id, { ref: v || null })} /></td>
+              <td className="pr-2"><TextInput className="w-40" value={p.note} disabled={!can} onChange={v => api.patchPayment(p.id, { note: v || null })} /></td>
+              <td className="pr-2"><Receipts files={filesFor(p.id)} editable={can} onAdd={f => api.attach(f, { payment_id: p.id }, Number(p.amount))} onView={api.view} /></td>
+              <td className="text-right">{can && <button className="text-red-500" title="Delete payment" onClick={() => confirm(`Delete the ${money(Number(p.amount))} payment of ${p.date}?`) && api.deletePayment(p.id)}>×</button>}</td>
+            </tr>))}</tbody>
+        </table></div> : !mo.needsSetup && <div className="text-sm text-[var(--muted)]">No payments yet. Add each amount received, with its date and how it was paid. Past payments can be added with their real date.</div>}
+        <div className="text-xs text-[var(--muted)]">Type what was received, HST included. The HST part is worked out at this job&apos;s {pct}% rate. Cash is income and carries HST like every other payment, so record each one, with a receipt where there is one.</div>
+      </>}
+    </div>
+  );
+}
+
+// ───── Installers ─────
+export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostIds }: { rate: number; editable: boolean; money: Money; costs: Cost[]; receiptCostIds: Set<string> }) {
+  const [open, setOpen] = useState(true);
+  const { m, api } = mo;
+  const can = editable && !mo.needsSetup;
+  const totals = installerBalance(m.installers.reduce((a, i) => a + Number(i.agreed || 0), 0), m.instPays);
+  const cashCosts = costs.filter(c => c.method === 'cash');
+  const cashCostTotal = r2(cashCosts.reduce((a, c) => a + Number(c.amount || 0) + Number(c.tax || 0), 0));
+  const noReceipt = cashCosts.filter(c => !receiptCostIds.has(c.id)).length;
+  const instCashNoReceipt = m.instPays.filter(p => p.method === 'cash' && !m.files.some(f => f.installer_payment_id === p.id)).length;
+  return (
+    <div className="card space-y-3">
+      <Head title={`Installers (${m.installers.length})`} open={open} setOpen={setOpen} right={<>
+        {m.installers.length > 0 && <span className="text-sm text-[var(--ink2)]">{money(totals.paid)} paid of {money(totals.agreed)} agreed</span>}
+        {can && <button className="btn ml-auto" onClick={() => api.addInstaller()}>+ Installer</button>}
+      </>} />
+      {mo.needsSetup && <div className="text-sm text-[var(--warn)]">{SETUP}</div>}
+      {open && <>
+        {m.installers.map(ins => {
+          const pays = m.instPays.filter(p => p.installer_id === ins.id).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+          const b = installerBalance(ins.agreed, pays);
+          const hstFor = (v: number | null) => (ins.hst_no ? hstOf(v, rate) : 0);
+          const field = (label: string, key: 'name' | 'company' | 'phone' | 'email' | 'hst_no' | 'wsib' | 'basis' | 'note', w = '', ph?: string) => (
+            <label className={`text-xs text-[var(--muted)] [&_input]:text-[var(--ink)] flex flex-col gap-0.5 ${w}`}>{label}<TextInput value={ins[key]} placeholder={ph} disabled={!can} onChange={v => api.patchInstaller(ins.id, { [key]: key === 'name' ? v : v || null })} /></label>
+          );
+          return (
+            <div key={ins.id} className="rounded-lg border border-[var(--line)] p-3 space-y-2">
+              <div className="grid sm:grid-cols-2 lg:grid-cols-6 gap-2 items-end">
+                {field('Installer', 'name', 'lg:col-span-2', 'Name')}
+                {field('Company', 'company')}
+                {field('Phone', 'phone')}
+                {field('Email', 'email')}
+                {field('HST #', 'hst_no', '', 'if they charge HST')}
+                <label className="text-xs text-[var(--muted)] [&_input]:text-[var(--ink)] flex flex-col gap-0.5">Agreed amount<NumInput value={ins.agreed} disabled={!can} onChange={v => api.patchInstaller(ins.id, { agreed: v })} /></label>
+                <label className="text-xs text-[var(--muted)] [&_input]:text-[var(--ink)] flex items-center gap-1 pb-2"><input type="checkbox" disabled={!can} checked={ins.agreed_tax_in} onChange={e => api.patchInstaller(ins.id, { agreed_tax_in: e.target.checked })} />includes HST</label>
+                {field('How it was agreed', 'basis', '', 'e.g. $3.25/SF, lump sum')}
+                <label className="text-xs text-[var(--muted)] [&_input]:text-[var(--ink)] flex flex-col gap-0.5">Started<input type="date" className="input" disabled={!can} value={ins.start_date || ''} onChange={e => api.patchInstaller(ins.id, { start_date: e.target.value || null })} /></label>
+                <label className="text-xs text-[var(--muted)] [&_input]:text-[var(--ink)] flex flex-col gap-0.5">Finished<input type="date" className="input" disabled={!can} value={ins.end_date || ''} onChange={e => api.patchInstaller(ins.id, { end_date: e.target.value || null })} /></label>
+                {field('WSIB clearance', 'wsib', '', 'certificate # / expiry')}
+                {field('Note', 'note', 'lg:col-span-2')}
+                {can && <div className="text-right lg:col-span-4"><button className="btn-sm text-red-700" onClick={() => confirm(`Remove ${ins.name || 'this installer'} and the payments to them?`) && api.deleteInstaller(ins.id)}>Remove installer</button></div>}
+              </div>
+              <div className="flex flex-wrap gap-4 text-sm">
+                <span>Agreed <b>{money(b.agreed)}</b>{ins.agreed_tax_in ? ' incl. HST' : ins.hst_no ? ' + HST' : ''}</span>
+                <span>Paid <b>{money(b.paid)}</b>{b.paidCash > 0 ? ` (${money(b.paidCash)} cash)` : ''}</span>
+                <span className={b.left < -0.005 ? 'text-[var(--bad)]' : ''}>Left to pay <b>{money(b.left)}</b>{b.left < -0.005 ? ' · paid more than agreed' : ''}</span>
+                {b.hst > 0 && <span className="text-[var(--muted)]">HST paid {money(b.hst)}</span>}
+              </div>
+              {pays.length > 0 && <table className="w-full text-sm max-w-5xl"><thead><tr className="text-left text-[var(--muted)] text-xs"><th className="pr-2">Date</th><th className="pr-2">Paid</th><th className="pr-2">HST part</th><th className="pr-2">Method</th><th className="pr-2">Cheque / ref / invoice #</th><th className="pr-2">Note</th><th className="pr-2">Receipt</th><th /></tr></thead>
+                <tbody>{pays.map(p => (
+                  <tr key={p.id} className={`border-t border-[var(--line)] ${p.method === 'cash' ? 'bg-amber-50/50' : ''}`}>
+                    <td className="py-1 pr-2"><input type="date" className="input w-36" disabled={!can} value={p.date || ''} onChange={e => api.patchInstPay(p.id, { date: e.target.value || today() })} /></td>
+                    <td className="pr-2"><NumInput className="w-28" value={p.amount} disabled={!can} onChange={v => api.patchInstPay(p.id, { amount: v ?? 0, hst: hstFor(v) })} /></td>
+                    <td className="pr-2 text-right text-[var(--ink2)]">{money(Number(p.hst))}</td>
+                    <td className="pr-2"><MethodSelect value={p.method} disabled={!can} onChange={method => api.patchInstPay(p.id, { method })} /></td>
+                    <td className="pr-2"><TextInput className="w-32" value={p.ref} disabled={!can} onChange={v => api.patchInstPay(p.id, { ref: v || null })} /></td>
+                    <td className="pr-2"><TextInput className="w-40" value={p.note} disabled={!can} onChange={v => api.patchInstPay(p.id, { note: v || null })} /></td>
+                    <td className="pr-2"><Receipts files={m.files.filter(f => f.installer_payment_id === p.id)} editable={can} onAdd={f => api.attach(f, { installer_payment_id: p.id }, Number(p.amount))} onView={api.view} /></td>
+                    <td className="text-right">{can && <button className="text-red-500" title="Delete payment" onClick={() => confirm(`Delete the ${money(Number(p.amount))} payment of ${p.date}?`) && api.deleteInstPay(p.id)}>×</button>}</td>
+                  </tr>))}</tbody></table>}
+              {can && <button className="btn-sm" onClick={() => api.addInstPay(ins.id)}>+ Payment to {ins.name || 'installer'}</button>}
+            </div>
+          );
+        })}
+        {!m.installers.length && !mo.needsSetup && <div className="text-sm text-[var(--muted)]">No installers yet. Add who installed this job, what was agreed with them, and each payment made to them.</div>}
+        {(cashCosts.length > 0 || totals.paidCash > 0) && <div className="text-sm text-[var(--ink2)]">
+          Cash paid out on this job: <b>{money(r2(totals.paidCash + cashCostTotal))}</b> ({money(totals.paidCash)} to installers, {money(cashCostTotal)} in costs marked cash)
+          {noReceipt + instCashNoReceipt > 0 && <span className="text-[var(--warn)]"> · {noReceipt + instCashNoReceipt} cash payment{noReceipt + instCashNoReceipt > 1 ? 's' : ''} with no receipt on file</span>}
+        </div>}
+        <div className="text-xs text-[var(--muted)]">This is the record of what was agreed with and paid to each installer. The installation cost against the budget still comes from the job&apos;s install lines and their costs. HST is counted on a payment only when the installer has an HST #.</div>
+      </>}
+    </div>
+  );
+}

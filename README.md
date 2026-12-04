@@ -6,6 +6,7 @@ Stack: Next.js on Vercel, Supabase (Postgres, auth, realtime). Access is enforce
 
 ## Setup
 1. Supabase → SQL Editor → paste `supabase/schema.sql` → Run, then the `supabase/add-*.sql` files (including `add-team-access.sql`).
+   An existing database needs `supabase/add-payments.sql` run once for client payments, the cash split, holdback, the project record and installers.
 2. Supabase → Authentication → Users → Add user: `yourname@hub.cladcan.ca` and a password (tick "auto confirm").
    Then in the SQL Editor: `insert into members (email, role) values ('yourname@hub.cladcan.ca', 'owner');`
 3. Vercel environment variables:

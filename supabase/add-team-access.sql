@@ -31,7 +31,8 @@ grant execute on function my_access(text), can_read(text), can_write(text), my_a
 
 -- Jobs and everything inside them: hidden entirely without Jobs access.
 do $$ declare t text; begin
-  foreach t in array array['leads','jobs','change_orders','sections','phases','lines','costs','attachments'] loop
+  foreach t in array array['leads','jobs','change_orders','sections','phases','lines','costs','attachments','payments','installers','installer_payments'] loop
+    continue when to_regclass('public.' || t) is null;   -- these exist only after add-payments.sql
     execute format('drop policy if exists read_members on %I', t);
     execute format('drop policy if exists write_editors on %I', t);
     execute format('create policy read_members on %I for select to authenticated using (can_read(''jobs''))', t);
