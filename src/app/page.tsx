@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Pencil, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Download, Pencil, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
 import { Dialog, MetricCard, ProgressBar, StatusBadge, useHotkey } from '@/components/ui';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -9,6 +9,7 @@ import { LINE_TYPES, SCOPES, type Lead } from '@/lib/types';
 import { useApp } from '@/components/AuthGate';
 import { exportAll, importFile } from '@/lib/transfer';
 import MoneySnapshot from '@/components/MoneySnapshot';
+import { actualEntries, beforeMonth, budgets, byEnd, inMonth, liveLines, monthLabel, monthList, sumWhere, type ActCO, type ActCost, type ActLine, type ActSection, type Entry, type YM } from '@/lib/monthly';
 
 type Row = { id: string; ref: string | null; name: string; client: string | null; estimate_no: string | null; scope: string; started: string | null; quoted: number; budget: number; actual: number; contract_total: number };
 type Cat = { type: string; budget: number; actual: number };
@@ -21,7 +22,9 @@ export default function Home() {
   const router = useRouter();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [cats, setCats] = useState<Cat[]>([]);
-  const [dates, setDates] = useState<Map<string, { created: string | null; updated: string | null }>>(new Map());
+  const [dates, setDates] = useState<Map<string, Dates>>(new Map());
+  const [month, setMonthState] = useState<YM | null>(null);
+  const [md, setMd] = useState<MonthData | null>(null);
   const [tab, setTab] = useState<'all' | 'est' | 'proj'>('all');
   const [showNew, setShowNew] = useState(false);
   const [msg, setMsg] = useState('');
@@ -31,15 +34,34 @@ export default function Home() {
 
   const load = async () => {
     const [{ data: r, error }, { data: c }, { data: d }] = await Promise.all([
-      supabase.from('job_totals').select('*'), supabase.from('category_totals').select('*'), supabase.from('jobs').select('id, created_at, updated_at')]);
+      supabase.from('job_totals').select('*'), supabase.from('category_totals').select('*'), supabase.from('jobs').select('id, created_at, updated_at, closed_date')]);
     if (error) setMsg(error.message);
     setRows(r || []); setCats(c || []);
-    setDates(new Map((d || []).map(x => [x.id as string, { created: x.created_at as string | null, updated: x.updated_at as string | null }])));
+    setDates(new Map((d || []).map(x => [x.id as string, { created: x.created_at as string | null, updated: x.updated_at as string | null, closed: (x.closed_date as string | null) ?? null }])));
+    setMd(null);
   };
   useEffect(() => { load(); }, []);
+  // The month picked last time on this device.
+  useEffect(() => { try { const m = localStorage.getItem('home-month'); if (m && /^\d{4}-\d{2}$/.test(m)) setMonthState(m); } catch {} }, []);
+  const setMonth = (m: YM | null) => { setMonthState(m); try { if (m) localStorage.setItem('home-month', m); else localStorage.removeItem('home-month'); } catch {} };
+  // Dated actuals are only needed for the month view, so they load the first time a month is picked.
+  useEffect(() => {
+    if (!month || md || !rows) return;
+    Promise.all([
+      supabase.from('lines').select('id, job_id, section_id, kind, type, act_amount, act_date, of_line, proj_only, budget, co_id'),
+      supabase.from('sections').select('id, co_id'), supabase.from('change_orders').select('id, issued'), supabase.from('costs').select('line_id, amount, date'),
+    ]).then(([l, s, co, c]) => {
+      const err = [l, s, co, c].find(x => x.error)?.error; if (err) { setMsg(err.message); return; }
+      const live = liveLines(l.data as ActLine[], s.data as ActSection[], co.data as ActCO[]);
+      const started = new Set((rows || []).filter(r => r.started).map(r => r.id));
+      setMd({ entries: actualEntries(live, c.data as ActCost[], started), ...budgets(live) });
+    });
+  }, [month, md, rows]);
 
   const all = useMemo(() => rows || [], [rows]);
   const snap = useMemo(() => snapshot(all, dates), [all, dates]);
+  const months = useMemo(() => monthList([...dates.values()].map(x => x.created).filter(Boolean).sort()[0]), [dates]);
+  const mv = useMemo(() => (month && md ? monthView(all, dates, md, month) : null), [all, dates, md, month]);
   const catMap = new Map(cats.map(c => [LINE_TYPES.includes(c.type as never) ? c.type : 'Other', c]));
   const shown = useMemo(() => [...all].filter(r => tab === 'all' || (tab === 'proj') === !!r.started)
     .sort((a, b) => (a.started ? 0 : 1) - (b.started ? 0 : 1) || a.name.localeCompare(b.name)), [all, tab]);
@@ -73,16 +95,25 @@ export default function Home() {
 
       {rows && rows.length === 0 && isOwner && <div className="card bg-warn-soft border-warn/30 text-sm">The database is empty. Use <b>Import data</b> to load an export from the old hub, or start a new estimate.</div>}
 
-      <Snapshot s={snap} />
-      <MoneySnapshot jobs={all} st={settings} />
+      <MonthBar month={month} months={months} onChange={setMonth} loading={!!month && !md} />
+      {month && !mv ? <div className="card text-sm text-muted-foreground" role="status">Loading {monthLabel(month)}…</div> : <Snapshot groups={mv ? mv.groups : allTimeGroups(snap)} />}
+      <MoneySnapshot jobs={all} st={settings} month={month} />
 
       <section className="card" aria-labelledby="cat-h">
-        <h2 id="cat-h" className="label mb-3">Project cost by category</h2>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-3"><h2 id="cat-h" className="label">Project cost by category</h2>
+          {mv && <span className="meta">spent in {monthLabel(month!, { month: 'long' })} · bar: spent to the end of the month against budget</span>}</div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-3">
-          {LINE_TYPES.map(t => { const c = catMap.get(t); const b = Number(c?.budget || 0), a = Number(c?.actual || 0); const pct = b ? a / b * 100 : a ? 100 : 0; return (
-            <div key={t} className="text-sm space-y-1"><div className="flex justify-between gap-2"><span className="font-medium">{t}</span><span className="num text-muted-foreground"><span className={a > b ? 'text-bad' : 'text-foreground'}>{money(a, 0)}</span> of {money(b, 0)}</span></div>
+          {LINE_TYPES.map(t => {
+            const c = catMap.get(t); const m = mv?.cats.get(t);
+            const b = m ? m.budget : Number(c?.budget || 0), a = m ? m.toEnd : Number(c?.actual || 0); const pct = b ? a / b * 100 : a ? 100 : 0;
+            return (
+            <div key={t} className="text-sm space-y-1">
+              <div className="flex justify-between gap-2"><span className="font-medium">{t}</span>
+                {m ? <span className="num text-muted-foreground"><span className="text-foreground font-medium">{money(m.inMonth, 0)}</span> · {money(a, 0)} of {money(b, 0)}</span>
+                  : <span className="num text-muted-foreground"><span className={a > b ? 'text-bad' : 'text-foreground'}>{money(a, 0)}</span> of {money(b, 0)}</span>}</div>
               <ProgressBar pct={pct} label={`${t} budget used`} /></div>); })}
         </div>
+        {mv && mv.undated > 0 && <p className="meta mt-3">{money(mv.undated, 0)} of actual cost has no date, so it isn&apos;t in any month. Section &quot;actual sub-total overrides&quot; aren&apos;t dated either; the month view uses the lines under them.</p>}
       </section>
 
       <section className="card p-0 overflow-hidden" aria-label="Job list">
@@ -160,8 +191,86 @@ export default function Home() {
   );
 }
 
+type Dates = { created: string | null; updated: string | null; closed: string | null };
+type MonthData = { entries: Entry[]; job: Map<string, number>; type: Map<string, Map<string, number>> };
+
+/** Every report on the page for one month. Events count in their month; balances are as they stood at the month's end. */
+function monthView(all: Row[], dates: Map<string, Dates>, md: MonthData, m: YM) {
+  const name = monthLabel(m, { month: 'long' }), end = `end of ${name}`;
+  const sum = (rs: Row[], f: (r: Row) => number) => rs.reduce((a, r) => a + (Number(f(r)) || 0), 0);
+  const created = all.filter(r => inMonth(dates.get(r.id)?.created, m));
+  const createdWon = created.filter(r => r.started);
+  const startedIn = all.filter(r => r.started && inMonth(r.started, m));
+  const startedBy = all.filter(r => r.started && byEnd(r.started, m));
+  const active = startedBy.filter(r => !beforeMonth(dates.get(r.id)?.closed, m));
+  const es = md.entries;
+  const actTo = (id: string, to: (d: string | null) => boolean) => sumWhere(es, e => e.job_id === id && to(e.date));
+  const spentIn = sumWhere(es, e => inMonth(e.date, m));
+  const jobsWithCost = new Set(es.filter(e => inMonth(e.date, m)).map(e => e.job_id)).size;
+  const budgetBy = sum(startedBy, r => r.budget), actualBy = sum(startedBy, r => actTo(r.id, d => byEnd(d, m)));
+  const over = startedBy.filter(r => Number(r.budget) > 0 && actTo(r.id, d => byEnd(d, m)) > Number(r.budget)).length;
+  const priced = startedIn.filter(r => Number(r.contract_total) > 0), unpriced = startedIn.length - priced.length;
+  const pC = sum(priced, r => r.contract_total), pB = sum(priced, r => r.budget);
+  const earned = sum(startedBy, r => { const b = Number(r.budget); if (!(b > 0)) return 0;
+    const to = actTo(r.id, d => byEnd(d, m)), before = actTo(r.id, d => beforeMonth(d, m));
+    return Number(r.contract_total) * (Math.min(1, to / b) - Math.min(1, before / b)); });
+  const quoted = sum(created, r => r.quoted);
+  const pct = (a: number, b: number) => (b ? `${(a / b * 100).toFixed(0)}%` : '–');
+  const groups: Group[] = [
+    { title: `Sales pipeline · ${name}`, tiles: [
+      { l: `Estimates created`, v: String(created.length), sub: `${created.length - createdWon.length} still open · ${createdWon.length} won since` },
+      { l: 'Value quoted', v: money(quoted, 0), sub: created.length ? `avg ${money(quoted / created.length, 0)} per estimate` : 'no estimates this month' },
+      { l: 'Win rate', v: created.length ? pct(createdWon.length, created.length) : '–', sub: `of estimates created in ${name}` },
+      { l: 'Won (projects started)', v: String(startedIn.length), sub: `${money(sum(startedIn, r => r.contract_total), 0)} contract value` },
+    ] },
+    { title: `What we achieved · ${name}`, tiles: [
+      { l: 'Projects started', v: String(startedIn.length), sub: startedIn.length ? `avg ${money(sum(startedIn, r => r.contract_total) / startedIn.length, 0)} contract` : undefined },
+      { l: 'Contract value won', v: money(sum(startedIn, r => r.contract_total), 0), sub: 'projects started this month, with issued client change orders' },
+      { l: 'Expected profit on them', v: money(pC - pB, 0), sub: `${pct(pC - pB, pC)} margin on budget${unpriced ? ` · ${unpriced} with no contract price left out` : ''}`, tone: pC - pB < 0 ? 'bad' : startedIn.length ? 'ok' : undefined },
+      { l: 'Earned in the month', v: money(earned, 0), sub: 'contract × % of budget spent this month' },
+    ] },
+    { title: `What we spent · ${name}`, tiles: [
+      { l: 'Actual cost in the month', v: money(spentIn, 0), sub: `${jobsWithCost} project${jobsWithCost === 1 ? '' : 's'} with costs · before tax` },
+      { l: 'Projects active', v: String(active.length), sub: `started by the ${end}, not closed before it` },
+      { l: `Budget left at ${end}`, v: money(budgetBy - actualBy, 0), sub: `${pct(actualBy, budgetBy)} of ${money(budgetBy, 0)} spent`, tone: budgetBy - actualBy < 0 ? 'bad' : undefined },
+      { l: `Over budget at ${end}`, v: String(over), tone: over ? 'bad' : 'ok' },
+    ] },
+  ];
+  // Cost by category: spent in the month, and spent to the month's end against the budget of projects started by then.
+  const ids = new Set(startedBy.map(r => r.id));
+  const cats = new Map<string, { inMonth: number; toEnd: number; budget: number }>();
+  const key = (t: string) => (LINE_TYPES.includes(t as never) ? t : 'Other');
+  for (const t of LINE_TYPES) cats.set(t, { inMonth: 0, toEnd: 0, budget: 0 });
+  for (const e of es) { if (!ids.has(e.job_id)) continue; const c = cats.get(key(e.type))!; if (inMonth(e.date, m)) c.inMonth += e.amount; if (byEnd(e.date, m)) c.toEnd += e.amount; }
+  for (const id of ids) for (const [t, b] of md.type.get(id) || []) cats.get(key(t))!.budget += b;
+  const undated = sumWhere(es, e => !e.date);
+  return { groups, cats, undated };
+}
+
+function MonthBar({ month, months, onChange, loading }: { month: YM | null; months: YM[]; onChange: (m: YM | null) => void; loading: boolean }) {
+  const i = month ? months.indexOf(month) : -1;
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Report period">
+      <CalendarDays size={16} className="text-muted-foreground" aria-hidden />
+      <span className="text-sm font-medium">Reports for</span>
+      <div className="inline-flex items-center rounded-md border bg-card">
+        <button className="btn-icon rounded-r-none" aria-label="Earlier month" title="Earlier month" disabled={!month || i === months.length - 1}
+          onClick={() => month && onChange(i < 0 ? months[0] : months[Math.min(months.length - 1, i + 1)])}><ChevronLeft size={16} /></button>
+        <select className="bg-transparent text-sm font-medium px-2 py-1 border-x outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Month" value={month || ''} onChange={e => onChange(e.target.value || null)}>
+          <option value="">All time (today)</option>
+          {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
+        </select>
+        <button className="btn-icon rounded-l-none" aria-label="Later month" title="Later month" disabled={!month || i <= 0} onClick={() => month && onChange(months[i - 1])}><ChevronRight size={16} /></button>
+      </div>
+      {!month && <button className="btn-ghost text-xs px-2 py-1" onClick={() => onChange(months[0])}>This month</button>}
+      {month && <button className="btn-ghost text-xs px-2 py-1" onClick={() => onChange(null)}>Back to all time</button>}
+      <span className="meta">{loading ? 'Loading…' : month ? 'Things that happened count in their month; balances are as at the end of the month.' : 'Totals as they stand today.'}</span>
+    </div>
+  );
+}
+
 type Snap = ReturnType<typeof snapshot>;
-function snapshot(all: Row[], dates: Map<string, { created: string | null; updated: string | null }>) {
+function snapshot(all: Row[], dates: Map<string, Dates>) {
   const now = Date.now(); const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
   const est = all.filter(r => !r.started), proj = all.filter(r => r.started);
   const sum = (rs: Row[], f: (r: Row) => number) => rs.reduce((a, r) => a + (Number(f(r)) || 0), 0);
@@ -172,7 +281,7 @@ function snapshot(all: Row[], dates: Map<string, { created: string | null; updat
   const quotedOpen = sum(est, r => r.quoted);
   const stale = est.filter(r => { const u = dates.get(r.id)?.updated; return u ? now - +new Date(u) > 30 * DAY : false; });
   const over = proj.filter(r => Number(r.budget) > 0 && Number(r.actual) > Number(r.budget));
-  const inMonth = (d: string | null | undefined) => !!d && +new Date(d) >= +monthStart;
+  const inThisMonth = (d: string | null | undefined) => !!d && +new Date(d) >= +monthStart;
   const earned = sum(proj, r => { const b = Number(r.budget); return b > 0 ? Number(r.contract_total) * Math.min(1, Number(r.actual) / b) : 0; });
   return {
     estCount: est.length, projCount: proj.length, quotedOpen, avgQuote: est.length ? quotedOpen / est.length : 0, staleCount: stale.length,
@@ -180,14 +289,15 @@ function snapshot(all: Row[], dates: Map<string, { created: string | null; updat
     contract, budget, actual, left: budget - actual, spentPct: budget ? actual / budget * 100 : NaN,
     profit: pContract - pBudget, marginPct: pContract ? (pContract - pBudget) / pContract * 100 : NaN, unpriced, avgProject: proj.length ? contract / proj.length : 0,
     earned, overCount: over.length,
-    newEst: all.filter(r => inMonth(dates.get(r.id)?.created)).length, startedMonth: proj.filter(r => inMonth(r.started)).length,
-    wonMonth: sum(proj.filter(r => inMonth(r.started)), r => r.contract_total),
+    newEst: all.filter(r => inThisMonth(dates.get(r.id)?.created)).length, startedMonth: proj.filter(r => inThisMonth(r.started)).length,
+    wonMonth: sum(proj.filter(r => inThisMonth(r.started)), r => r.contract_total),
   };
 }
 
-function Snapshot({ s }: { s: Snap }) {
+type Group = { title: string; tiles: { l: string; v: string; sub?: string; tone?: 'bad' | 'ok' }[] };
+function allTimeGroups(s: Snap): Group[] {
   const month = new Date().toLocaleString('en-CA', { month: 'long' });
-  const groups: { title: string; tiles: { l: string; v: string; sub?: string; tone?: 'bad' | 'ok' }[] }[] = [
+  return [
     { title: 'Sales pipeline', tiles: [
       { l: 'Estimates waiting', v: String(s.estCount), sub: s.staleCount ? `${s.staleCount} untouched for 30+ days` : 'all touched in the last 30 days', tone: s.staleCount ? 'bad' : undefined },
       { l: 'Value of open quotes', v: money(s.quotedOpen, 0), sub: s.estCount ? `avg ${money(s.avgQuote, 0)} per estimate` : undefined },
@@ -207,6 +317,9 @@ function Snapshot({ s }: { s: Snap }) {
       { l: 'Projects over budget', v: String(s.overCount), tone: s.overCount ? 'bad' : 'ok' },
     ] },
   ];
+}
+
+function Snapshot({ groups }: { groups: Group[] }) {
   return (
     <div className="grid lg:grid-cols-3 gap-4">
       {groups.map(g => (
