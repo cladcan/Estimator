@@ -159,3 +159,51 @@ export const money = (v: number, dec = 2) => (Number.isFinite(v) ? v : 0).toLoca
 export const fmtN = (v: number | null | undefined, dec = 2) => (v === null || v === undefined ? '' : Number(v.toFixed(dec)).toLocaleString('en-CA', { maximumFractionDigits: dec }));
 export const newId = (p = '') => p + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+
+// ───── Money in and out: client payments, the agreed cash split, holdback, installers ─────
+
+/** The HST part of an amount that includes HST, at rate (a fraction like 0.13). */
+export const hstOf = (gross: unknown, rate: number) => (rate > 0 ? r2(z(gross) * rate / (1 + rate)) : 0);
+
+type PayLike = { amount: number | null; hst?: number | null; method: string; kind?: string };
+
+/**
+ * Where a project stands with the client.
+ * contract is the price before HST (contract + issued client change orders). cashAgreed is the part
+ * of that price, before HST, the client agreed to pay in cash. HST applies to both parts alike.
+ * Holdback is held on the whole price with HST and comes back as payments of kind 'holdback'.
+ */
+export function clientBalance(contract: number, cashAgreed: number | null | undefined, rate: number, holdbackPct: number | null | undefined, payments: PayLike[]) {
+  const pre = Math.max(0, z(contract));
+  const total = r2(pre * (1 + rate));
+  const cashPre = Math.min(pre, Math.max(0, z(cashAgreed)));
+  const cashTotal = r2(cashPre * (1 + rate)), otherTotal = r2(total - cashTotal);
+  const sum = (ps: PayLike[], f: (p: PayLike) => number) => r2(ps.reduce((a, p) => a + f(p), 0));
+  const cash = payments.filter(p => p.method === 'cash'), other = payments.filter(p => p.method !== 'cash');
+  const received = sum(payments, p => z(p.amount)), receivedCash = sum(cash, p => z(p.amount)), receivedOther = sum(other, p => z(p.amount));
+  const hstCollected = sum(payments, p => z(p.hst));
+  const holdback = r2(total * Math.max(0, z(holdbackPct)) / 100);
+  const holdbackReleased = sum(payments.filter(p => p.kind === 'holdback'), p => z(p.amount));
+  const owing = r2(total - received);
+  const holdbackHeld = r2(Math.max(0, holdback - holdbackReleased));
+  return {
+    total, hstTotal: r2(total - pre), cashTotal, otherTotal,
+    received, receivedCash, receivedOther, hstCollected,
+    cashLeft: r2(cashTotal - receivedCash), otherLeft: r2(otherTotal - receivedOther),
+    owing, holdback, holdbackReleased, holdbackHeld,
+    /** What the client owes now, leaving out holdback they are still allowed to keep. */
+    dueNow: r2(Math.max(0, owing - holdbackHeld)),
+  };
+}
+
+/** Where a job stands with one installer: agreed (with HST if it included it), paid, left. */
+export function installerBalance(agreed: number | null | undefined, payments: PayLike[]) {
+  const paid = r2(payments.reduce((a, p) => a + z(p.amount), 0));
+  const paidCash = r2(payments.filter(p => p.method === 'cash').reduce((a, p) => a + z(p.amount), 0));
+  const hst = r2(payments.reduce((a, p) => a + z(p.hst), 0));
+  return { agreed: z(agreed), paid, paidCash, hst, left: r2(z(agreed) - paid) };
+}
+
+/** Quote a value for a CSV cell. */
+export const csvCell = (v: unknown) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+export const toCsv = (rows: unknown[][]) => rows.map(r => r.map(csvCell).join(',')).join('\r\n');

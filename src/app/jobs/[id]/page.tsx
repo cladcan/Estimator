@@ -11,6 +11,8 @@ import SectionCard from '@/components/job/SectionCard';
 import PricingPanel from '@/components/job/PricingPanel';
 import WavePanel from '@/components/job/WavePanel';
 import InvoicesPanel from '@/components/job/InvoicesPanel';
+import { ProjectRecordPanel, ClientPaymentsPanel, InstallersPanel } from '@/components/job/MoneyPanels';
+import { useMoney } from '@/hooks/useMoney';
 import CatalogPicker from '@/components/job/CatalogPicker';
 import LibraryMenu from '@/components/job/LibraryMenu';
 import Link from 'next/link';
@@ -29,6 +31,7 @@ export default function JobPage() {
   const { settings: st, can, email } = useApp();
   const canEdit = can('jobs', 'edit'), canEditLib = can('library', 'edit');
   const { d, calc, status, api } = useJob(id, st);
+  const money$ = useMoney(id);
   const [library, setLibrary] = useState<LibraryEntry[]>([]);
   const [viewMode, setViewMode] = useState<'estimation' | 'project' | null>(null);
   const [taxIn, setTaxIn] = useState(false);
@@ -134,7 +137,7 @@ export default function JobPage() {
     {canEditLib && <button className="btn-sm" onClick={() => saveAsLibrary(sec)}>Save as a section button</button>}
   </> : null;
 
-  const v: JobView = { d, calc, api, st, editable, mode, tx, openCO, libButtons, foldCmd, onlyLeft };
+  const v: JobView = { d, calc, api, st, editable, mode, tx, openCO, libButtons, foldCmd, onlyLeft, receiptCostIds: money$.receiptCostIds };
   const ticked = d.lines.filter(l => l.kind === 'todo' && l.done);
   const visibleLib = library.filter(e => !(hideInstall && INSTALL_KINDS.includes(e.id.toLowerCase())));
   const sections = [...d.sections].sort((a, b) => a.pos - b.pos).filter(s => mode === 'project' || (!s.proj_only && !s.co_id));
@@ -227,6 +230,11 @@ export default function JobPage() {
         </div>
       )}
 
+      {started && <>
+        <ProjectRecordPanel job={job} editable={editable} patchJob={api.patchJob} />
+        <ClientPaymentsPanel job={job} contractTotal={calc.contractTotal} rate={rate} editable={editable} patchJob={api.patchJob} money={money$} />
+        <InstallersPanel rate={rate} editable={editable} money={money$} costs={d.costs} receiptCostIds={money$.receiptCostIds} />
+      </>}
       <PricingPanel v={v} />
       <WavePanel v={v} library={library} />
       <InvoicesPanel jobId={job.id} costs={d.costs} lines={d.lines} editable={editable} />

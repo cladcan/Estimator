@@ -6,4 +6,6 @@ export type JobView = {
   d: JobData; calc: NonNullable<H['calc']>; api: H['api']; st: Settings; editable: boolean; mode: 'estimation' | 'project';
   tx: (v: number) => number; openCO: ChangeOrder | null; libButtons: (sec: Section) => ReactNode;
   foldCmd: { n: number; fold: boolean }; onlyLeft: boolean;
+  /** Costs that have an invoice or receipt linked to them. */
+  receiptCostIds?: Set<string>;
 };

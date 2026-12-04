@@ -7,6 +7,7 @@ import { money, slug } from '@/lib/calc';
 import { LINE_TYPES, SCOPES, type Lead } from '@/lib/types';
 import { useApp } from '@/components/AuthGate';
 import { exportAll, importFile } from '@/lib/transfer';
+import MoneySnapshot from '@/components/MoneySnapshot';
 
 type Row = { id: string; ref: string | null; name: string; client: string | null; estimate_no: string | null; scope: string; started: string | null; quoted: number; budget: number; actual: number; contract_total: number };
 type Cat = { type: string; budget: number; actual: number };
@@ -15,7 +16,7 @@ const DAY = 86400000;
 const pctStr = (v: number) => (Number.isFinite(v) ? `${v.toFixed(0)}%` : '–');
 
 export default function Home() {
-  const { can, isOwner } = useApp(); const canEdit = can('jobs', 'edit');
+  const { can, isOwner, settings } = useApp(); const canEdit = can('jobs', 'edit');
   const router = useRouter();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [cats, setCats] = useState<Cat[]>([]);
@@ -62,6 +63,7 @@ export default function Home() {
       {rows && rows.length === 0 && isOwner && <div className="card bg-amber-50 text-sm">The database is empty. Use <b>Import data</b> to load an export from the old hub, or start a new estimate.</div>}
 
       <Snapshot s={snap} />
+      <MoneySnapshot jobs={all} st={settings} />
 
       <div className="card">
         <h2 className="label mb-2">Project cost by category</h2>

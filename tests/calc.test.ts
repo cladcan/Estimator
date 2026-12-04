@@ -64,3 +64,53 @@ test('cost tax split', () => {
   assert.deepEqual(costSplit(null, 50, true, 13), { amount: 0, tax: 0 });
   const s = costSplit(1, 99.99, true, 13); assert.equal(Math.round((s.amount + s.tax) * 100), 9999);
 });
+
+test('HST part of an amount that includes HST', async () => {
+  const { hstOf } = await import('../src/lib/calc');
+  assert.equal(hstOf(1130, 0.13), 130);
+  assert.equal(hstOf(1000, 0), 0);
+});
+
+test('client balance: agreed cash part, mixed payments, holdback', async () => {
+  const { clientBalance } = await import('../src/lib/calc');
+  // $10,000 before HST, $4,000 of it agreed in cash, 10% holdback.
+  const b = clientBalance(10000, 4000, 0.13, 10, [
+    { amount: 2260, hst: 260, method: 'cash', kind: 'deposit' },
+    { amount: 3390, hst: 390, method: 'etransfer', kind: 'progress' },
+  ]);
+  assert.equal(b.total, 11300);
+  assert.equal(b.cashTotal, 4520);
+  assert.equal(b.otherTotal, 6780);
+  assert.equal(b.received, 5650);
+  assert.equal(b.receivedCash, 2260);
+  assert.equal(b.cashLeft, 2260);
+  assert.equal(b.otherLeft, 3390);
+  assert.equal(b.hstCollected, 650);
+  assert.equal(b.owing, 5650);
+  assert.equal(b.holdback, 1130);
+  assert.equal(b.dueNow, 4520);
+  const done = clientBalance(10000, 4000, 0.13, 10, [{ amount: 10170, hst: 0, method: 'cash', kind: 'final' }, { amount: 1130, hst: 0, method: 'cheque', kind: 'holdback' }]);
+  assert.equal(done.owing, 0);
+  assert.equal(done.holdbackHeld, 0);
+  assert.equal(done.dueNow, 0);
+});
+
+test('cash agreed above the price is capped; no holdback', async () => {
+  const { clientBalance } = await import('../src/lib/calc');
+  const b = clientBalance(1000, 5000, 0.13, null, []);
+  assert.equal(b.cashTotal, 1130);
+  assert.equal(b.otherTotal, 0);
+  assert.equal(b.holdback, 0);
+  assert.equal(b.dueNow, 1130);
+});
+
+test('installer balance', async () => {
+  const { installerBalance } = await import('../src/lib/calc');
+  const b = installerBalance(5000, [{ amount: 2000, hst: 0, method: 'cash' }, { amount: 1000, hst: 115.04, method: 'cheque' }]);
+  assert.deepEqual(b, { agreed: 5000, paid: 3000, paidCash: 2000, hst: 115.04, left: 2000 });
+});
+
+test('CSV cells are quoted when needed', async () => {
+  const { toCsv } = await import('../src/lib/calc');
+  assert.equal(toCsv([['a', 'b,c', 'say "hi"', null, 5]]), 'a,"b,c","say ""hi""",,5');
+});
