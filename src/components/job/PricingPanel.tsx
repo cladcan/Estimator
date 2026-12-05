@@ -21,7 +21,7 @@ export default function PricingPanel({ v }: { v: JobView }) {
     </span>
   );
   const tile = (label: string, val: number, ctl?: React.ReactNode, color = '') => (
-    <div className="tile" key={label}>
+    <div className="p-4" key={label}>
       <div className="label">{label}</div>
       <div className={`text-xl font-semibold ${color}`}>{money(tx(val))}</div>
       <div className="text-sm text-muted-foreground">{psf(val)}</div>
@@ -32,9 +32,9 @@ export default function PricingPanel({ v }: { v: JobView }) {
 
   return (
     <section className="space-y-3" aria-label="Pricing">
-      <h2 className="label pt-2">Pricing</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        <div className="tile">
+      <h2 className="section-title pt-2">Pricing</h2>
+      <div className="stat-grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 rounded-xl shadow-[var(--shadow-card)]">
+        <div className="p-4">
           <div className="label">Total installed cladding area (SF)</div>
           <div className="text-xl font-semibold">{p.area.toLocaleString('en-CA')} SF</div>
           <div className="mt-1"><TextInput className="w-36 text-right" disabled={!editable} placeholder={String(p.autoArea)} value={pr.sf ?? ''} onChange={s => setPr({ sf: s || null })} /></div>

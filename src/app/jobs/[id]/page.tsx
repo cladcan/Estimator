@@ -16,11 +16,14 @@ import { useMoney } from '@/hooks/useMoney';
 import CatalogPicker from '@/components/job/CatalogPicker';
 import LibraryMenu from '@/components/job/LibraryMenu';
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft, Check, ChevronsDownUp, ChevronsUpDown, CloudOff, ExternalLink, ListChecks, Loader2, Pencil, Play, RotateCcw, Trash2, X } from 'lucide-react';
+import { Banknote, Calculator, ClipboardList, Paperclip, AlertTriangle, ArrowLeft, Check, ChevronsDownUp, ChevronsUpDown, CloudOff, ExternalLink, ListChecks, Loader2, Pencil, Play, RotateCcw, Trash2, X } from 'lucide-react';
 import { Dialog, MetricCard, ProgressBar, StatusBadge, type Tone } from '@/components/ui';
 import TextInput from '@/components/TextInput';
 import NumInput from '@/components/NumInput';
 import type { JobView } from '@/components/job/types';
+
+type JobTab = 'work' | 'money' | 'record' | 'files';
+const TABS: JobTab[] = ['work', 'money', 'record', 'files'];
 
 const blankSection = (p: Partial<Section> & Pick<Section, 'job_id' | 'name'>): Section => ({
   id: newId('s'), pos: 0, lib: null, preset: null, area: null, sheet_sqft: null, mk: null, fmk: null, fmkm: 'amt', fin: false, ctext: null, wgrp: null, tier: null,
@@ -41,6 +44,10 @@ export default function JobPage() {
   const [modal, setModal] = useState<null | 'start' | 'reopen' | 'delete' | 'issue'>(null);
   const [foldCmd, setFoldCmd] = useState({ n: 0, fold: false });
   const [onlyLeft, setOnlyLeft] = useState(false);
+  const [tab, setTabState] = useState<JobTab>('work');
+  // The tab is kept in the address (#payments) so a link or a refresh opens the same tab.
+  useEffect(() => { const h = window.location.hash.slice(1) as JobTab; if (TABS.includes(h)) setTabState(h); }, []);
+  const setTab = (t: JobTab) => { setTabState(t); window.history.replaceState(null, '', t === 'work' ? window.location.pathname : `#${t}`); };
   const [toast, setToast] = useState<{ msg: string; undo?: () => void } | null>(null);
   const loadLib = () => supabase.from('library').select('*').order('pos').then(({ data }) => setLibrary(data || []));
   useEffect(() => { loadLib(); }, []);
@@ -143,6 +150,13 @@ export default function JobPage() {
   const ticked = d.lines.filter(l => l.kind === 'todo' && l.done);
   const visibleLib = library.filter(e => !(hideInstall && INSTALL_KINDS.includes(e.id.toLowerCase())));
   const sections = [...d.sections].sort((a, b) => a.pos - b.pos).filter(s => mode === 'project' || (!s.proj_only && !s.co_id));
+  const tabs: { id: JobTab; label: string; icon: typeof Calculator; count?: number }[] = [
+    { id: 'work', label: started ? 'Costs and sections' : 'Estimate', icon: Calculator, count: sections.length },
+    ...(started ? [{ id: 'money' as const, label: 'Payments and installers', icon: Banknote, count: money$.m.payments.length + money$.m.installers.length },
+      { id: 'record' as const, label: 'Project record', icon: ClipboardList }] : []),
+    { id: 'files', label: 'Invoices and receipts', icon: Paperclip },
+  ];
+  const curTab: JobTab = !started && (tab === 'money' || tab === 'record') ? 'work' : tab;
   const mondayPhase = started ? 'Won' : job.estimate_no ? 'Quotation / Proposal' : 'Estimation';
 
   const updateMonday = async () => {
@@ -186,7 +200,7 @@ export default function JobPage() {
         <div className="label">{scopeLabel} · {started ? 'cost tracker' : 'estimate'}</div>
         <JobName name={job.name} editable={editable} started={started} onRename={name => api.patchJob({ name })} />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          <span className="px-2 py-0.5 bg-muted rounded display font-semibold">{job.ref}</span>
+          <span className="px-2 py-0.5 bg-muted rounded font-mono text-xs font-medium text-secondary-foreground">{job.ref}</span>
           <label className="flex items-center gap-2 text-muted-foreground">Client<TextInput className="w-44 text-foreground" value={job.client} disabled={!editable} onChange={client => api.patchJob({ client })} /></label>
           <label className="flex items-center gap-2 text-muted-foreground">Wave estimate #<TextInput className="w-28 text-foreground" value={job.estimate_no} disabled={!editable} onChange={estimate_no => api.patchJob({ estimate_no: estimate_no || null })} /></label>
           <label className="flex items-center gap-2 text-muted-foreground">Scope<select className="input w-auto text-foreground" disabled={!editable || started} value={job.scope} onChange={e => api.patchJob({ scope: e.target.value })}>{SCOPES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
@@ -196,7 +210,7 @@ export default function JobPage() {
       </div>
 
       {/* Stage switch + key numbers */}
-      <div className="grid lg:grid-cols-[minmax(16rem,auto)_1fr] gap-4 items-stretch">
+      <div className="grid lg:grid-cols-[minmax(16rem,auto)_1fr] gap-4 items-start">
         <div className="card space-y-3">
           <div className="inline-flex rounded-full bg-muted p-1" role="tablist" aria-label="Stage">
             <button role="tab" aria-selected={mode === 'estimation'} onClick={() => setViewMode('estimation')} className={`seg ${mode === 'estimation' ? 'seg-on' : ''}`}>Estimation</button>
@@ -218,16 +232,27 @@ export default function JobPage() {
           </div>
           {started && <div className="meta">Started {new Date(job.started!).toLocaleDateString('en-CA')} by {job.started_by}{d.cos.some(c => c.issued) ? ' · ' + d.cos.filter(c => c.issued).map(c => `${coLabel(d.cos, c.id)} ${c.type}${c.type === 'client' ? ' ' + money(Number(c.price)) : ''}`).join(' · ') : ''}</div>}
         </div>
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-          <MetricCard label={started ? 'Budget · fixed' : 'Budget (estimated)'} value={money(tx(budgetNow))} tone="primary" sub={started ? 'locked when the project started' : 'open until the project starts'} />
-          <MetricCard label="Actual cost to date" value={money(tx(calc.actual))} sub={budgetNow ? `${(calc.actual / budgetNow * 100).toFixed(0)}% of the budget used` : ''}>
+        <div className="stat-grid grid-cols-2 xl:grid-cols-4 rounded-xl shadow-[var(--shadow-card)]">
+          <MetricCard flat label={started ? 'Budget · fixed' : 'Budget (estimated)'} value={money(tx(budgetNow))} tone="primary" sub={started ? 'locked when the project started' : 'open until the project starts'} />
+          <MetricCard flat label="Actual cost to date" value={money(tx(calc.actual))} sub={budgetNow ? `${(calc.actual / budgetNow * 100).toFixed(0)}% of the budget used` : ''}>
             {budgetNow > 0 && <div className="mt-2"><ProgressBar pct={calc.actual / budgetNow * 100} size="sm" /></div>}
           </MetricCard>
-          <MetricCard label="Budget left" value={money(tx(diff))} tone={diff < 0 ? 'bad' : 'ok'} sub={calc.actual ? (usedPct > 100 ? 'over budget' : 'budget less actual') : 'no costs entered yet'} />
-          <MetricCard label={started ? 'Contract margin' : 'Margin on budget'} value={money(tx(marginBase - budgetNow))} tone={marginBase - budgetNow < 0 ? 'bad' : 'ok'} sub={marginBase ? `${((marginBase - budgetNow) / marginBase * 100).toFixed(0)}% margin${started ? ` · on actual ${money(tx(marginBase - calc.actual))}` : ''}` : ''} />
+          <MetricCard flat label="Budget left" value={money(tx(diff))} tone={diff < 0 ? 'bad' : 'ok'} sub={calc.actual ? (usedPct > 100 ? 'over budget' : 'budget less actual') : 'no costs entered yet'} />
+          <MetricCard flat label={started ? 'Contract margin' : 'Margin on budget'} value={money(tx(marginBase - budgetNow))} tone={marginBase - budgetNow < 0 ? 'bad' : 'ok'} sub={marginBase ? `${((marginBase - budgetNow) / marginBase * 100).toFixed(0)}% margin${started ? ` · on actual ${money(tx(marginBase - calc.actual))}` : ''}` : ''} />
         </div>
       </div>
 
+      {/* Tabs: the work itself, then money, the record and files. */}
+      <div className="border-b flex gap-1 overflow-x-auto -mb-1" role="tablist" aria-label="Job sections">
+        {tabs.map(t => (
+          <button key={t.id} role="tab" aria-selected={curTab === t.id} aria-controls={`tab-${t.id}`} onClick={() => setTab(t.id)}
+            className={`relative inline-flex items-center gap-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors ${curTab === t.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
+            <t.icon size={15} aria-hidden />{t.label}{t.count !== undefined && <span className="pill pill-neutral px-1.5 py-0 text-[11px]">{t.count}</span>}
+            {curTab === t.id && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-primary" aria-hidden />}
+          </button>))}
+      </div>
+
+      {curTab === 'work' && <div id="tab-work" role="tabpanel" className="space-y-4">
       {/* Add a section */}
       {editable && (!started || mode === 'project') && (
         <div className="rounded-lg border border-dashed bg-muted/60 p-4 space-y-2">
@@ -242,25 +267,27 @@ export default function JobPage() {
         </div>
       )}
 
-      {started && <>
-        <ProjectRecordPanel job={job} editable={editable} patchJob={api.patchJob} />
-        <ClientPaymentsPanel job={job} contractTotal={calc.contractTotal} rate={rate} editable={editable} patchJob={api.patchJob} money={money$} />
-        <InstallersPanel rate={rate} editable={editable} money={money$} costs={d.costs} receiptCostIds={money$.receiptCostIds} />
-      </>}
       <PricingPanel v={v} />
       <WavePanel v={v} library={library} />
-      <InvoicesPanel jobId={job.id} costs={d.costs} lines={d.lines} editable={editable} />
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2 pt-2">
-          <h2 className="label mr-auto">Sections <span className="text-muted-foreground font-medium">({sections.length})</span></h2>
+          <h2 className="section-title mr-auto">Sections <span className="text-muted-foreground font-normal">({sections.length})</span></h2>
           <button className="btn-sm" onClick={() => setFoldCmd(c => ({ n: c.n + 1, fold: !c.fold }))}>{foldCmd.fold ? <ChevronsUpDown size={14} aria-hidden /> : <ChevronsDownUp size={14} aria-hidden />}{foldCmd.fold ? 'Open all' : 'Close all'}</button>
           <button className="btn-sm" aria-pressed={onlyLeft} onClick={() => setOnlyLeft(!onlyLeft)}><ListChecks size={14} aria-hidden />{onlyLeft ? 'Show everything' : "Only what's left"}</button>
           <button className="btn-sm" disabled={!editable || !ticked.length} onClick={() => { if (confirm(`Untick all ${ticked.length} ticked items?`)) ticked.forEach(l => api.patchLine(l.id, { done: false })); }}>Clear all ticks</button>
         </div>
         {sections.map((s, i) => <SectionCard key={s.id} v={v} sec={s} num={i + 1} />)}
-        {!sections.length && <div className="card text-muted-foreground text-sm text-center py-8">No sections yet. Add one from the box above.</div>}
+        {!sections.length && <div className="card text-muted-foreground text-sm text-center py-8">No sections yet. Add one from the buttons above.</div>}
       </div>
+
+      </div>}
+      {curTab === 'money' && started && <div id="tab-money" role="tabpanel" className="space-y-4">
+        <ClientPaymentsPanel job={job} contractTotal={calc.contractTotal} rate={rate} editable={editable} patchJob={api.patchJob} money={money$} />
+        <InstallersPanel rate={rate} editable={editable} money={money$} costs={d.costs} receiptCostIds={money$.receiptCostIds} />
+      </div>}
+      {curTab === 'record' && started && <div id="tab-record" role="tabpanel"><ProjectRecordPanel job={job} editable={editable} patchJob={api.patchJob} /></div>}
+      {curTab === 'files' && <div id="tab-files" role="tabpanel"><InvoicesPanel jobId={job.id} costs={d.costs} lines={d.lines} editable={editable} /></div>}
 
       {toast && <div role="status" aria-live="polite" className="fixed bottom-3 right-3 left-3 sm:left-auto max-w-md text-sm bg-foreground text-background rounded-lg px-3 py-2 shadow-lg flex items-center gap-3 z-50"><span className="mr-auto">{toast.msg}</span>{toast.undo && <button className="font-semibold underline" onClick={toast.undo}>Undo</button>}<button aria-label="Dismiss" className="opacity-70 hover:opacity-100" onClick={() => setToast(null)}><X size={15} /></button></div>}
 
@@ -276,14 +303,14 @@ function JobName({ name, editable, started, onRename }: { name: string; editable
   const save = () => { const n = t.trim(); if (n && n !== name) onRename(n); setEditing(false); };
   if (editing) return (
     <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); save(); }}>
-      <input className="input display text-3xl font-semibold min-w-[20rem] max-w-2xl" aria-label="Job name" autoFocus value={t} onChange={e => setT(e.target.value)} onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === 'Escape') setEditing(false); }} />
+      <input className="input text-2xl font-semibold min-w-[20rem] max-w-2xl" aria-label="Job name" autoFocus value={t} onChange={e => setT(e.target.value)} onFocus={e => e.target.select()} onKeyDown={e => { if (e.key === 'Escape') setEditing(false); }} />
       <button type="submit" className="btn-primary" disabled={!t.trim()}>Save</button>
       <button type="button" className="btn" onClick={() => setEditing(false)}>Cancel</button>
     </form>
   );
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <h1 className="page-title text-3xl">{name}</h1>
+      <h1 className="page-title text-[1.75rem]">{name}</h1>
       {editable && <button className="btn-icon" aria-label="Rename" title={started ? 'Rename this project (no PIN needed: the budget stays locked)' : 'Rename this estimate'} onClick={() => { setT(name); setEditing(true); }}><Pencil size={15} /></button>}
     </div>
   );

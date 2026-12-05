@@ -25,8 +25,8 @@ const PAGES: Record<Area, string> = { jobs: '/', catalogue: '/catalogue', librar
 const ICONS: Record<Area, typeof Briefcase> = { jobs: Briefcase, catalogue: BookOpen, library: Layers };
 
 function Brand() {
-  return <><span className="w-7 h-7 rounded-md bg-primary text-primary-foreground inline-flex items-center justify-center display font-semibold text-sm" aria-hidden>CC</span>
-    <span className="display font-semibold text-lg leading-none">CladCan <span className="text-muted-foreground font-medium">Estimating</span></span></>;
+  return <><span className="w-7 h-7 rounded-md bg-primary text-primary-foreground inline-flex items-center justify-center brand font-semibold text-sm" aria-hidden>CC</span>
+    <span className="brand font-semibold text-lg leading-none tracking-wide">CladCan <span className="text-muted-foreground font-medium">Estimating</span></span></>;
 }
 function AuthCard({ children }: { children: React.ReactNode }) {
   return (

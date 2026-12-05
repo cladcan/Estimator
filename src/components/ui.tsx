@@ -30,14 +30,15 @@ export function StatusBadge({ status, children }: { status: keyof typeof STATUS;
 
 // ───── Money metrics ─────
 export const toneText: Record<string, string> = { ok: 'text-ok', bad: 'text-bad', warn: 'text-warn', info: 'text-info', primary: 'text-link' };
-export function MetricCard({ label, value, sub, tone, children, className, compact }: {
+export function MetricCard({ label, value, sub, tone, children, className, compact, flat }: {
   label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: 'ok' | 'bad' | 'warn' | 'info' | 'primary'; children?: React.ReactNode; className?: string; compact?: boolean;
+  /** Inside a .stat-grid: no box of its own. */ flat?: boolean;
 }) {
   return (
-    <div className={cn(compact ? 'well' : 'tile', 'min-w-0', className)}>
-      <div className={compact ? 'text-xs text-muted-foreground' : 'label'}>{label}</div>
-      <div className={cn('num font-semibold tracking-tight truncate', compact ? 'text-xl' : 'text-2xl', tone && toneText[tone])}>{value}</div>
-      {sub && <div className="text-xs text-muted-foreground leading-snug mt-0.5">{sub}</div>}
+    <div className={cn(compact ? 'p-4' : flat ? 'p-5' : 'tile', 'min-w-0', className)}>
+      <div className={compact ? 'text-xs font-medium text-muted-foreground' : 'label'}>{label}</div>
+      <div className={cn('num font-semibold tracking-tight truncate mt-1', compact ? 'text-xl' : 'text-2xl', tone && toneText[tone])}>{value}</div>
+      {sub && <div className="text-xs text-muted-foreground leading-snug mt-1">{sub}</div>}
       {children}
     </div>
   );

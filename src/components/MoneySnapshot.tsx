@@ -2,7 +2,7 @@
 // Home: money received from clients, still owing, holdback held and paid to installers,
 // plus a spreadsheet of every payment in and out for the bookkeeper.
 import { useEffect, useMemo, useState } from 'react';
-import { FileSpreadsheet } from 'lucide-react';
+import { ArrowLeftRight, FileSpreadsheet } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { MetricCard } from '@/components/ui';
 import { byEnd, inMonth, monthLabel, type YM } from '@/lib/monthly';
@@ -84,10 +84,10 @@ export default function MoneySnapshot({ jobs, st, month = null }: { jobs: JobRow
     { l: `Paid to installers in ${mName}`, v: money(s.outMonth, 0), sub: `${money(s.outMonthCash, 0)} in cash · ${money(s.instLeft, 0)} still to pay on agreements${at}` },
   ];
   return (
-    <section className="card space-y-3" aria-label="Money in and out">
-      <div className="flex flex-wrap items-center gap-2"><h2 className="label mr-auto">Money in and out{month ? ` · ${mName}` : ''}</h2>{msg && <span className="text-sm text-muted-foreground" role="status">{msg}</span>}
+    <section className="card p-4 space-y-3" aria-label="Money in and out">
+      <div className="flex flex-wrap items-center gap-2"><h2 className="section-title mr-auto flex items-center gap-2"><ArrowLeftRight size={16} className="text-muted-foreground" aria-hidden />Money in and out{month ? ` · ${mName}` : ''}</h2>{msg && <span className="text-sm text-muted-foreground" role="status">{msg}</span>}
         <button className="btn" disabled={!ready} onClick={exportCsv} title={`Every client payment, installer payment and cost with a payment method${month ? ` dated in ${mName}` : ''}, for Wave or the accountant`}><FileSpreadsheet size={15} aria-hidden />{month ? `Export ${mName} payments (CSV)` : 'Export payments (CSV)'}</button></div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+      <div className="stat-grid grid-cols-2 lg:grid-cols-4">
         {tiles.map(t => <MetricCard key={t.l} compact label={t.l} value={ready ? t.v : '…'} sub={ready ? t.sub : undefined} />)}
       </div>
     </section>

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Download, Pencil, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+import { PieChart, Target, TrendingUp, Wallet, CalendarDays, ChevronLeft, ChevronRight, Download, Pencil, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
 import { Dialog, MetricCard, ProgressBar, StatusBadge, useHotkey } from '@/components/ui';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -100,7 +100,7 @@ export default function Home() {
       <MoneySnapshot jobs={all} st={settings} month={month} />
 
       <section className="card" aria-labelledby="cat-h">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-3"><h2 id="cat-h" className="label">Project cost by category</h2>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-3"><h2 id="cat-h" className="section-title flex items-center gap-2"><PieChart size={16} className="text-muted-foreground" aria-hidden />Project cost by category</h2>
           {mv && <span className="meta">spent in {monthLabel(month!, { month: 'long' })} · bar: spent to the end of the month against budget</span>}</div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-3">
           {LINE_TYPES.map(t => {
@@ -217,19 +217,19 @@ function monthView(all: Row[], dates: Map<string, Dates>, md: MonthData, m: YM) 
   const quoted = sum(created, r => r.quoted);
   const pct = (a: number, b: number) => (b ? `${(a / b * 100).toFixed(0)}%` : '–');
   const groups: Group[] = [
-    { title: `Sales pipeline · ${name}`, tiles: [
+    { title: `Sales pipeline · ${name}`, icon: Target, tiles: [
       { l: `Estimates created`, v: String(created.length), sub: `${created.length - createdWon.length} still open · ${createdWon.length} won since` },
       { l: 'Value quoted', v: money(quoted, 0), sub: created.length ? `avg ${money(quoted / created.length, 0)} per estimate` : 'no estimates this month' },
       { l: 'Win rate', v: created.length ? pct(createdWon.length, created.length) : '–', sub: `of estimates created in ${name}` },
       { l: 'Won (projects started)', v: String(startedIn.length), sub: `${money(sum(startedIn, r => r.contract_total), 0)} contract value` },
     ] },
-    { title: `What we achieved · ${name}`, tiles: [
+    { title: `What we achieved · ${name}`, icon: TrendingUp, tiles: [
       { l: 'Projects started', v: String(startedIn.length), sub: startedIn.length ? `avg ${money(sum(startedIn, r => r.contract_total) / startedIn.length, 0)} contract` : undefined },
       { l: 'Contract value won', v: money(sum(startedIn, r => r.contract_total), 0), sub: 'projects started this month, with issued client change orders' },
       { l: 'Expected profit on them', v: money(pC - pB, 0), sub: `${pct(pC - pB, pC)} margin on budget${unpriced ? ` · ${unpriced} with no contract price left out` : ''}`, tone: pC - pB < 0 ? 'bad' : startedIn.length ? 'ok' : undefined },
       { l: 'Earned in the month', v: money(earned, 0), sub: 'contract × % of budget spent this month' },
     ] },
-    { title: `What we spent · ${name}`, tiles: [
+    { title: `What we spent · ${name}`, icon: Wallet, tiles: [
       { l: 'Actual cost in the month', v: money(spentIn, 0), sub: `${jobsWithCost} project${jobsWithCost === 1 ? '' : 's'} with costs · before tax` },
       { l: 'Projects active', v: String(active.length), sub: `started by the ${end}, not closed before it` },
       { l: `Budget left at ${end}`, v: money(budgetBy - actualBy, 0), sub: `${pct(actualBy, budgetBy)} of ${money(budgetBy, 0)} spent`, tone: budgetBy - actualBy < 0 ? 'bad' : undefined },
@@ -294,23 +294,23 @@ function snapshot(all: Row[], dates: Map<string, Dates>) {
   };
 }
 
-type Group = { title: string; tiles: { l: string; v: string; sub?: string; tone?: 'bad' | 'ok' }[] };
+type Group = { title: string; icon?: typeof TrendingUp; tiles: { l: string; v: string; sub?: string; tone?: 'bad' | 'ok' }[] };
 function allTimeGroups(s: Snap): Group[] {
   const month = new Date().toLocaleString('en-CA', { month: 'long' });
   return [
-    { title: 'Sales pipeline', tiles: [
+    { title: 'Sales pipeline', icon: Target, tiles: [
       { l: 'Estimates waiting', v: String(s.estCount), sub: s.staleCount ? `${s.staleCount} untouched for 30+ days` : 'all touched in the last 30 days', tone: s.staleCount ? 'bad' : undefined },
       { l: 'Value of open quotes', v: money(s.quotedOpen, 0), sub: s.estCount ? `avg ${money(s.avgQuote, 0)} per estimate` : undefined },
       { l: 'Win rate', v: pctStr(s.winRate), sub: `${s.projCount} won of ${s.estCount + s.projCount} jobs` },
       { l: `New in ${month}`, v: String(s.newEst), sub: `${s.startedMonth} started · ${money(s.wonMonth, 0)} won` },
     ] },
-    { title: 'What we are achieving', tiles: [
+    { title: 'What we are achieving', icon: TrendingUp, tiles: [
       { l: 'Projects running', v: String(s.projCount), sub: s.projCount ? `avg ${money(s.avgProject, 0)} contract` : undefined },
       { l: 'Contract value (won)', v: money(s.contract, 0), sub: 'including issued client change orders' },
       { l: 'Expected profit', v: money(s.profit, 0), sub: `${pctStr(s.marginPct)} margin on budget${s.unpriced ? ` · ${s.unpriced} project${s.unpriced > 1 ? 's' : ''} with no contract price left out` : ''}`, tone: s.profit < 0 ? 'bad' : 'ok' },
       { l: 'Earned to date', v: money(s.earned, 0), sub: 'contract × % of budget spent' },
     ] },
-    { title: 'What we are spending', tiles: [
+    { title: 'What we are spending', icon: Wallet, tiles: [
       { l: 'Project budget (cost)', v: money(s.budget, 0) },
       { l: 'Actual cost to date', v: money(s.actual, 0), sub: `${pctStr(s.spentPct)} of budget` },
       { l: 'Budget left', v: money(s.left, 0), tone: s.left < 0 ? 'bad' : undefined },
@@ -323,9 +323,9 @@ function Snapshot({ groups }: { groups: Group[] }) {
   return (
     <div className="grid lg:grid-cols-3 gap-4">
       {groups.map(g => (
-        <section key={g.title} className="card space-y-3" aria-label={g.title}>
-          <h2 className="label">{g.title}</h2>
-          <div className="grid grid-cols-2 gap-2">
+        <section key={g.title} className="card p-4 space-y-3" aria-label={g.title}>
+          <h2 className="section-title flex items-center gap-2">{g.icon && <g.icon size={16} className="text-muted-foreground" aria-hidden />}{g.title}</h2>
+          <div className="stat-grid grid-cols-2">
             {g.tiles.map(t => <MetricCard key={t.l} compact label={t.l} value={t.v} sub={t.sub} tone={t.tone} />)}
           </div>
         </section>))}

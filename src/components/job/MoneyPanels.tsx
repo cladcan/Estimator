@@ -19,7 +19,7 @@ function Head({ title, open, setOpen, right }: { title: string; open: boolean; s
 }
 function Stat({ l, v, sub, tone }: { l: string; v: string; sub?: string; tone?: 'ok' | 'bad' | 'warn' }) {
   const c = tone === 'bad' ? 'text-bad' : tone === 'ok' ? 'text-ok' : tone === 'warn' ? 'text-warn' : '';
-  return <div className="tile"><div className="label">{l}</div><div className={`text-xl font-semibold ${c}`}>{v}</div>{sub && <div className="text-xs text-muted-foreground">{sub}</div>}</div>;
+  return <div className="p-4"><div className="label">{l}</div><div className={`text-xl font-semibold ${c}`}>{v}</div>{sub && <div className="text-xs text-muted-foreground">{sub}</div>}</div>;
 }
 function Receipts({ files, editable, onAdd, onView }: { files: Attachment[]; editable: boolean; onAdd: (f: File) => void; onView: (a: Attachment) => void }) {
   return <span className="flex flex-wrap items-center gap-1">
@@ -82,7 +82,7 @@ export function ClientPaymentsPanel({ job, contractTotal, rate, editable, patchJ
           <label className="flex items-center gap-2 pb-1"><input type="checkbox" disabled={!editable} checked={job.holdback_pct != null} onChange={e => patchJob({ holdback_pct: e.target.checked ? 10 : null })} />Client keeps a holdback</label>
           {job.holdback_pct != null && <label className="flex items-center gap-1 pb-1"><NumInput className="w-16" value={job.holdback_pct} disabled={!editable} onChange={v => patchJob({ holdback_pct: v ?? 0 })} />%</label>}
         </div>
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        <div className="stat-grid grid-cols-2 xl:grid-cols-4">
           <Stat l="Received" v={money(b.received)} sub={`${money(b.receivedCash)} cash · ${money(b.receivedOther)} other`} />
           <Stat l="Still owing" v={money(b.owing)} tone={b.owing > 0.005 ? 'warn' : b.owing < -0.005 ? 'bad' : 'ok'} sub={b.owing < -0.005 ? 'more received than the price: check the payments' : b.holdbackHeld > 0 ? `${money(b.dueNow)} due now · ${money(b.holdbackHeld)} holdback` : undefined} />
           {hasCash

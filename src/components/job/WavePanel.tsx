@@ -49,7 +49,7 @@ export default function WavePanel({ v, library }: { v: JobView; library: Library
 
   return (
     <details className="rounded-lg border bg-card px-5 py-3 text-sm">
-      <summary className="cursor-pointer text-lg font-semibold display">Send to Wave · {secs.length} items · {money(calc.pr.Q)}</summary>
+      <summary className="cursor-pointer section-title">Send to Wave · {secs.length} items · {money(calc.pr.Q)}</summary>
       <div className="space-y-2 pt-3">
       <div className="grid grid-cols-3 gap-2">
         <label className="text-xs text-muted-foreground col-span-3">Customer<TextInput disabled={!editable} value={w.customer ?? d.job.client ?? ''} onChange={customer => setW({ customer })} /></label>

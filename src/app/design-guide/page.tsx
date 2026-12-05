@@ -54,6 +54,7 @@ export default function DesignGuide() {
           <div className="text-sm text-muted-foreground">Muted · text-sm text-muted-foreground</div>
           <div className="meta">Meta · .meta (client, numbers, dates)</div>
           <div className="text-2xl font-semibold num">$184,500.00 · metric value</div>
+          <div className="meta">Typeface: Inter for the app; Barlow Condensed only for the CladCan name.</div>
         </div>
       </Section>
 
@@ -88,7 +89,14 @@ export default function DesignGuide() {
           <MetricCard label="Budget left" value="$18,264.00" tone="ok" sub="budget less actual" />
           <MetricCard label="Budget left" value="-$4,200.00" tone="bad" sub="over budget" />
         </div>
-        <div className="grid grid-cols-3 gap-3"><MetricCard compact label="Compact metric" value="$8,000" sub="used inside grouped cards" /></div>
+        <Sub title="Stat grid (.stat-grid): related numbers split by hairlines, no boxes inside boxes">
+          <div className="stat-grid grid-cols-2 lg:grid-cols-4">
+            <MetricCard compact label="Received in November" value="$52,000" sub="1 payment" />
+            <MetricCard compact label="Owing at end of November" value="$264,965" sub="HST included" />
+            <MetricCard compact label="Holdback held" value="$20,849" />
+            <MetricCard compact label="Paid to installers" value="$9,000" sub="$0 in cash" />
+          </div>
+        </Sub>
         <Sub title="ProgressBar: green under 90%, amber 90–100%, red over 100%">
           <div className="space-y-2 max-w-md">{[45, 94, 112].map(p => <ProgressBar key={p} pct={p} showPct />)}</div>
         </Sub>
