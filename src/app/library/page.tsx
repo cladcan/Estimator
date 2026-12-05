@@ -1,4 +1,5 @@
 'use client';
+import { ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { newId, slug } from '@/lib/calc';
@@ -22,7 +23,7 @@ function ItemsEditor({ items, onChange, disabled }: { items: LibItem[]; onChange
             <td className="td"><NumInput disabled={disabled} value={it.rate ?? null} onChange={rate => set(i, { rate })} /></td>
             <td className="td whitespace-nowrap">{!disabled && <>
               <button className="text-xs" onClick={() => { if (i) { const n = [...items]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; onChange(n); } }}>↑</button>
-              <button className="text-red-500 ml-2" onClick={() => onChange(items.filter((_, j) => j !== i))}>×</button></>}</td>
+              <button className="text-bad ml-2" onClick={() => onChange(items.filter((_, j) => j !== i))}>×</button></>}</td>
           </tr>))}</tbody></table>
       {!disabled && <button className="btn-sm" onClick={() => onChange([...items, { name: '', type: 'Material', role: null, rate: null }])}>+ Line</button>}
     </div>
@@ -45,20 +46,20 @@ export default function LibraryPage() {
   };
   return (
     <div className="space-y-3 max-w-5xl">
-      <div className="flex items-center gap-2"><h1 className="text-xl font-semibold mr-auto">Section library</h1><span className="text-sm text-green-700">{msg}</span>
+      <div className="flex items-center gap-2"><h1 className="page-title mr-auto">Section library</h1><span className="text-sm text-ok">{msg}</span>
         {canEdit && <button className="btn-primary" onClick={async () => {
           const name = prompt('Section button name'); if (!name) return; const id = slug(name) || newId('lib');
           const { error } = await supabase.from('library').insert({ id, name, pos: lib.length, items: [] }); if (error) return setMsg(error.message); await load(); setOpen(id);
         }}>+ New section button</button>}</div>
-      <p className="text-sm text-gray-600">These are the buttons that add a section to an estimate. The id (e.g. <code>acm</code>, <code>install</code>, <code>pm</code>, <code>subtrades</code>) is the section kind used by the pricing rules in Settings.</p>
+      <p className="text-sm text-muted-foreground">These are the buttons that add a section to an estimate. The id (e.g. <code>acm</code>, <code>install</code>, <code>pm</code>, <code>subtrades</code>) is the section kind used by the pricing rules in Settings.</p>
       {lib.map((e, i) => (
         <div key={e.id} className="card p-0">
           <div className="flex items-center gap-2 px-3 py-2">
-            <button className="w-5 text-gray-500" onClick={() => setOpen(open === e.id ? null : e.id)}>{open === e.id ? '▾' : '▸'}</button>
-            <span className="font-medium">{e.name}</span><code className="text-xs text-gray-500">{e.id}</code>
-            <span className="text-xs text-gray-500">{e.items.length} lines{e.presets?.length ? ` · ${e.presets.length} presets` : ''}</span>
+            <button className="btn-icon w-6 h-6" aria-expanded={open === e.id} aria-label={`Show ${e.name}`} onClick={() => setOpen(open === e.id ? null : e.id)}><ChevronRight size={15} className={open === e.id ? 'rotate-90 transition-transform' : 'transition-transform'} /></button>
+            <span className="font-medium">{e.name}</span><code className="text-xs text-muted-foreground">{e.id}</code>
+            <span className="text-xs text-muted-foreground">{e.items.length} lines{e.presets?.length ? ` · ${e.presets.length} presets` : ''}</span>
             {canEdit && <span className="ml-auto flex gap-1"><button className="btn-sm" onClick={() => move(i, -1)}>↑</button><button className="btn-sm" onClick={() => move(i, 1)}>↓</button>
-              <button className="btn-sm text-red-600" onClick={async () => { if (confirm(`Delete the "${e.name}" button? Existing estimates are not affected.`)) { await supabase.from('library').delete().eq('id', e.id); load(); } }}>Delete</button></span>}
+              <button className="btn-sm text-bad" onClick={async () => { if (confirm(`Delete the "${e.name}" button? Existing estimates are not affected.`)) { await supabase.from('library').delete().eq('id', e.id); load(); } }}>Delete</button></span>}
           </div>
           {open === e.id && <div className="border-t p-3 space-y-3">
             <div className="grid sm:grid-cols-4 gap-2">
@@ -76,7 +77,7 @@ export default function LibraryPage() {
                 return <div key={p.id} className="border rounded p-2 space-y-2">
                   <div className="flex gap-2 items-center"><TextInput disabled={!canEdit} value={p.name} onChange={name => setP({ name })} />
                     <NumInput className="w-28" disabled={!canEdit} placeholder="Sheet SF" value={p.sheetSqft ?? null} onChange={sheetSqft => setP({ sheetSqft })} />
-                    {canEdit && <button className="text-red-500" onClick={() => save(e, { presets: e.presets.filter((_, j) => j !== k) })}>×</button>}</div>
+                    {canEdit && <button className="text-bad" onClick={() => save(e, { presets: e.presets.filter((_, j) => j !== k) })}>×</button>}</div>
                   <ItemsEditor disabled={!canEdit} items={p.items || []} onChange={items => setP({ items })} />
                 </div>;
               })}
@@ -84,7 +85,7 @@ export default function LibraryPage() {
             </div>
           </div>}
         </div>))}
-      {!lib.length && <div className="card text-sm text-gray-500">No section buttons yet. Import the old hub&apos;s export to bring them over, or add them here.</div>}
+      {!lib.length && <div className="card text-sm text-muted-foreground">No section buttons yet. Import the old hub&apos;s export to bring them over, or add them here.</div>}
     </div>
   );
 }
