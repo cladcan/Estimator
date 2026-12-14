@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useState } from 'react';
 import { createClient, type Session } from '@supabase/supabase-js';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -144,6 +144,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   const can = (a: Area, lvl: 'view' | 'edit') => acc[a] === 'edit' || (lvl === 'view' && acc[a] === 'view');
   const ctx: Ctx = { email, role, access: acc, can, isOwner: role === 'owner', settings, reloadSettings };
   const area = areaOf(pathname || '/');
+  const isReport = (pathname || '').startsWith('/report');
   const allowed = area === 'settings' ? role === 'owner' : can(area, 'view');
   const firstOpen = AREAS.find(a => can(a.id, 'view'));
   return (
@@ -152,7 +153,8 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-30 border-b border-line bg-surface/85 backdrop-blur print:hidden">
           <div className="max-w-[1400px] mx-auto px-4 h-12 flex items-center gap-1 text-sm overflow-x-auto whitespace-nowrap">
             <Link href="/" className="display font-semibold text-lg mr-2 sm:mr-4 tracking-tight whitespace-nowrap shrink-0">CladCan<span className="text-muted font-medium hidden md:inline"> Estimating Hub</span></Link>
-            {AREAS.filter(a => can(a.id, 'view')).map(a => <Link key={a.id} href={PAGES[a.id]} className="nav-link" aria-current={area === a.id ? 'page' : undefined}>{a.label}</Link>)}
+            {AREAS.filter(a => can(a.id, 'view')).map(a => <Fragment key={a.id}><Link href={PAGES[a.id]} className="nav-link" aria-current={area === a.id && !isReport ? 'page' : undefined}>{a.label}</Link>
+              {a.id === 'jobs' && <Link href="/report" className="nav-link" aria-current={isReport ? 'page' : undefined}>Report</Link>}</Fragment>)}
             {role === 'owner' && <Link href="/settings" className="nav-link" aria-current={area === 'settings' ? 'page' : undefined}>Settings</Link>}
             <span className="ml-auto mr-2 text-muted hidden sm:inline">{toUser(email)}{role === 'owner' ? ' · admin' : ''}</span>
             <button onClick={() => supabase.auth.signOut()} className="nav-link">Sign out</button>

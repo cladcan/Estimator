@@ -173,6 +173,11 @@ export default function JobPage() {
       {sub && <div className="text-[13px] text-muted mt-1.5">{sub}</div>}
     </div>
   );
+  const keyDate = (label: string, key: 'contract_signed' | 'start_date' | 'closed_date', hint?: string) => {
+    const bad = key === 'closed_date' && job.closed_date && job.start_date && job.closed_date < job.start_date;
+    return <label className="field w-44"><span>{label}{hint && <span className="font-normal"> · {hint}</span>}</span>
+      <input type="date" className={`input ${bad ? 'border-[var(--bad)]!' : ''}`} title={bad ? 'The closing date is before the start date' : undefined} disabled={!editable} value={job[key] || ''} onChange={e => api.patchJob({ [key]: e.target.value || null })} /></label>;
+  };
   const toggleTax = () => { setTaxIn(!taxIn); try { localStorage.setItem(taxKey, !taxIn ? '1' : '0'); } catch {} };
 
   return (
@@ -236,10 +241,15 @@ export default function JobPage() {
             </>}
           </div>
         </div>
-        {started && <div className="text-[13px] text-muted">
-          Started {new Date(job.started!).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}{startedBy ? ` by ${startedBy}` : ''}
-          {!Number(job.contract) && <span className="text-bad"> · contract price not set</span>}
-          {issued.length > 0 && ' · ' + issued.map(c => `${coLabel(d.cos, c.id)} ${c.type}${c.type === 'client' ? ' ' + money(Number(c.price)) : ''}`).join(' · ')}
+        {started && <div className="flex flex-wrap items-end gap-x-5 gap-y-2 pt-2 border-t border-line">
+          {keyDate('Contract signed', 'contract_signed')}
+          {keyDate('Start date', 'start_date', 'actual, on site')}
+          {keyDate('Closing date', 'closed_date', 'end of work')}
+          <div className="text-[13px] text-muted pb-1.5 min-w-0">
+            Started in the app {new Date(job.started!).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}{startedBy ? ` by ${startedBy}` : ''}
+            {!Number(job.contract) && <span className="text-bad"> · contract price not set</span>}
+            {issued.length > 0 && ' · ' + issued.map(c => `${coLabel(d.cos, c.id)} ${c.type}${c.type === 'client' ? ' ' + money(Number(c.price)) : ''}`).join(' · ')}
+          </div>
         </div>}
       </div>
 

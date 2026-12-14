@@ -44,8 +44,10 @@ export type Job = {
   cash_no_hst?: boolean | null;
   /** Holdback % the client keeps until it is released. null = no holdback. */
   holdback_pct?: number | null;
-  /** The project record: real start and closing dates on site, site and client contact. */
-  start_date?: string | null; closed_date?: string | null; site_address?: string | null;
+  /** Key dates kept for reporting: contract signed, real start on site, and end (work finished). */
+  contract_signed?: string | null; start_date?: string | null; closed_date?: string | null;
+  /** The project record: site and client contact. */
+  site_address?: string | null; site_supervisor?: string | null; invoice_no?: string | null;
   client_phone?: string | null; client_email?: string | null; record_notes?: string | null;
 };
 export type ChangeOrder = { id: string; job_id: string; opened_at: string; issued: string | null; type: 'client' | 'internal' | null; price: number; note: string | null };
