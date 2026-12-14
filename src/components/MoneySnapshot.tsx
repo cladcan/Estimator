@@ -7,7 +7,7 @@ import { clientBalance, money, r2, toCsv } from '@/lib/calc';
 import { PAY_KINDS, PAY_METHODS, COST_METHODS, type Installer, type InstallerPayment, type Payment, type Settings } from '@/lib/types';
 
 type JobRow = { id: string; ref: string | null; name: string; client: string | null; started: string | null; contract_total: number };
-type JobMoney = { id: string; tax: number | null; cash_agreed: number | null; holdback_pct: number | null; closed_date: string | null };
+type JobMoney = { id: string; tax: number | null; cash_agreed: number | null; cash_no_hst?: boolean | null; holdback_pct: number | null; closed_date: string | null };
 type CostRow = { id: string; job_id: string; name: string; date: string | null; amount: number; tax: number; method: string | null; type: string | null };
 
 const label = (list: { id: string; label: string }[], id: string | null) => list.find(x => x.id === id)?.label || id || '';
@@ -23,7 +23,7 @@ export default function MoneySnapshot({ jobs, st }: { jobs: JobRow[]; st: Settin
   useEffect(() => {
     Promise.all([
       supabase.from('payments').select('*'), supabase.from('installer_payments').select('*'), supabase.from('installers').select('*'),
-      supabase.from('jobs').select('id, tax, cash_agreed, holdback_pct, closed_date'),
+      supabase.from('jobs').select('*'),
     ]).then(([p, ip, i, j]) => {
       if (p.error || ip.error || i.error || j.error) { setReady(false); return; }
       setPays(p.data as Payment[]); setIps(ip.data as InstallerPayment[]); setIns(i.data as Installer[]); setJm(j.data as JobMoney[]); setReady(true);
@@ -38,7 +38,7 @@ export default function MoneySnapshot({ jobs, st }: { jobs: JobRow[]; st: Settin
     let owing = 0, held = 0, jobsOwing = 0;
     for (const r of jobs.filter(x => x.started)) {
       const j = byJob.get(r.id); const rate = j?.tax != null && j.tax >= 0 && j.tax < 1 ? Number(j.tax) : st.tax_pct / 100;
-      const b = clientBalance(Number(r.contract_total), j?.cash_agreed, rate, j?.holdback_pct, pays.filter(p => p.job_id === r.id));
+      const b = clientBalance(Number(r.contract_total), j?.cash_agreed, rate, j?.holdback_pct, pays.filter(p => p.job_id === r.id), !!j?.cash_no_hst);
       if (!(Number(r.contract_total) > 0)) continue;
       owing += Math.max(0, b.owing); held += b.holdbackHeld; if (b.owing > 0.005) jobsOwing++;
     }

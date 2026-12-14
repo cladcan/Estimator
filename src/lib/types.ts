@@ -40,6 +40,8 @@ export type Job = {
   started: string | null; started_by: string | null; approved_at: string | null; created_at: string; updated_at: string; updated_by: string | null;
   /** Part of the price (before HST) the client agreed to pay in cash. null/0 = none. */
   cash_agreed?: number | null;
+  /** true = the cash part was agreed with no HST on it; only the rest of the price carries HST. */
+  cash_no_hst?: boolean | null;
   /** Holdback % the client keeps until it is released. null = no holdback. */
   holdback_pct?: number | null;
   /** The project record: real start and closing dates on site, site and client contact. */

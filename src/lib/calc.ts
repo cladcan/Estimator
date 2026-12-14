@@ -149,6 +149,27 @@ export function pricing(job: Job, sections: Section[], lines: Line[], estCalc: M
 export const issuedCOs = (cos: ChangeOrder[]) => cos.filter(c => c.issued);
 export const coLabel = (cos: ChangeOrder[], id: string | null) => { const i = [...cos].sort((a, b) => a.opened_at.localeCompare(b.opened_at)).findIndex(c => c.id === id); return i >= 0 ? `CO ${i + 1}` : ''; };
 
+/**
+ * One change order's numbers: its cost (the budget of its lines, negative lines are removed scope),
+ * the actual spent on it, and a suggested client price priced like the estimate:
+ * the job's markup % on markup lines, then contingency and a % commission on the cost.
+ */
+export function coSummary(coId: string, sections: Section[], lines: Line[], act: Map<string, LineCalc>, job: Pick<Job, 'pr'>, st: Settings) {
+  let cost = 0, A = 0, actual = 0, count = 0;
+  for (const l of lines) {
+    const s = sections.find(x => x.id === l.section_id);
+    if (!s || l.kind !== 'item' || (l.co_id || s.co_id) !== coId) continue;
+    actual += act.get(l.id)?.amount ?? 0;
+    if (l.of_line) continue;
+    const b = z(l.budget); count++;
+    cost += b; if (lineMk(l, s, st) === 'Y') A += b;
+  }
+  const pr = job.pr || {};
+  const m = num(pr.m) ?? st.markup_pct, t = num(pr.t) ?? st.contingency_pct, c = pr.cm === 'amt' ? 0 : num(pr.c) ?? z(st.commission_pct);
+  const suggested = cost + A * m / 100 + cost * t / 100 + cost * c / 100;
+  return { cost: r2(cost), actual: r2(actual), markupBase: r2(A), suggested: r2(suggested), lines: count };
+}
+
 /** Does a line count in project totals (not on an unissued change order)? */
 export function countsInProject(l: Line, s: Section, cos: ChangeOrder[]) {
   const coId = l.co_id || s.co_id;
@@ -170,14 +191,16 @@ type PayLike = { amount: number | null; hst?: number | null; method: string; kin
 /**
  * Where a project stands with the client.
  * contract is the price before HST (contract + issued client change orders). cashAgreed is the part
- * of that price, before HST, the client agreed to pay in cash. HST applies to both parts alike.
+ * of that price, before HST, the client agreed to pay in cash. HST applies to both parts alike,
+ * unless cashNoHst is set: then the cash part is taken as agreed, with no HST added to it.
  * Holdback is held on the whole price with HST and comes back as payments of kind 'holdback'.
  */
-export function clientBalance(contract: number, cashAgreed: number | null | undefined, rate: number, holdbackPct: number | null | undefined, payments: PayLike[]) {
+export function clientBalance(contract: number, cashAgreed: number | null | undefined, rate: number, holdbackPct: number | null | undefined, payments: PayLike[], cashNoHst = false) {
   const pre = Math.max(0, z(contract));
-  const total = r2(pre * (1 + rate));
   const cashPre = Math.min(pre, Math.max(0, z(cashAgreed)));
-  const cashTotal = r2(cashPre * (1 + rate)), otherTotal = r2(total - cashTotal);
+  const cashTotal = r2(cashNoHst ? cashPre : cashPre * (1 + rate));
+  const otherTotal = r2((pre - cashPre) * (1 + rate));
+  const total = r2(cashTotal + otherTotal);
   const sum = (ps: PayLike[], f: (p: PayLike) => number) => r2(ps.reduce((a, p) => a + f(p), 0));
   const cash = payments.filter(p => p.method === 'cash'), other = payments.filter(p => p.method !== 'cash');
   const received = sum(payments, p => z(p.amount)), receivedCash = sum(cash, p => z(p.amount)), receivedOther = sum(other, p => z(p.amount));
