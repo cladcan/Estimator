@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { money, slug } from '@/lib/calc';
 import { LINE_TYPES, SCOPES, type Lead } from '@/lib/types';
@@ -11,7 +12,13 @@ import MoneySnapshot from '@/components/MoneySnapshot';
 type Row = { id: string; ref: string | null; name: string; client: string | null; estimate_no: string | null; scope: string; started: string | null; quoted: number; budget: number; actual: number; contract_total: number };
 type Cat = { type: string; budget: number; actual: number };
 
+type Dates = { created: string | null; updated: string | null; signed: string | null; start: string | null; end: string | null };
+type SortKey = 'stage' | 'name' | 'signed' | 'start' | 'end' | 'price';
+
 const DAY = 86400000;
+/** "2026-03-04" → "Mar 4, 2026", read as a local date (no time-zone shift). */
+const fmtDate = (d: string | null | undefined) => { if (!d) return ''; const [y, m, day] = d.split('-').map(Number); return new Date(y, m - 1, day).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }); };
+const price = (r: Row) => Number(r.started ? r.contract_total : r.quoted) || 0;
 const pctStr = (v: number) => (Number.isFinite(v) ? `${v.toFixed(0)}%` : '–');
 
 export default function Home() {
@@ -19,7 +26,8 @@ export default function Home() {
   const router = useRouter();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [cats, setCats] = useState<Cat[]>([]);
-  const [dates, setDates] = useState<Map<string, { created: string | null; updated: string | null }>>(new Map());
+  const [dates, setDates] = useState<Map<string, Dates>>(new Map());
+  const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: 'stage', dir: 1 });
   const [tab, setTab] = useState<'all' | 'est' | 'proj'>('all');
   const [showNew, setShowNew] = useState(false);
   const [msg, setMsg] = useState('');
@@ -28,19 +36,38 @@ export default function Home() {
   const [toRename, setToRename] = useState<Row | null>(null);
 
   const load = async () => {
-    const [{ data: r, error }, { data: c }, { data: d }] = await Promise.all([
-      supabase.from('job_totals').select('*'), supabase.from('category_totals').select('*'), supabase.from('jobs').select('id, created_at, updated_at')]);
+    const [{ data: r, error }, { data: c }, jd] = await Promise.all([
+      supabase.from('job_totals').select('*'), supabase.from('category_totals').select('*'), supabase.from('jobs').select('id, created_at, updated_at, contract_signed, start_date, closed_date')]);
     if (error) setMsg(error.message);
+    // Before add-contract-dates.sql is run the date columns don't exist yet: fall back so the list still loads.
+    const d = jd.error ? (await supabase.from('jobs').select('id, created_at, updated_at')).data : jd.data;
     setRows(r || []); setCats(c || []);
-    setDates(new Map((d || []).map(x => [x.id as string, { created: x.created_at as string | null, updated: x.updated_at as string | null }])));
+    setDates(new Map(((d || []) as Record<string, string | null>[]).map(x => [x.id as string, { created: x.created_at, updated: x.updated_at, signed: x.contract_signed ?? null, start: x.start_date ?? null, end: x.closed_date ?? null }])));
   };
   useEffect(() => { load(); }, []);
 
   const all = useMemo(() => rows || [], [rows]);
   const snap = useMemo(() => snapshot(all, dates), [all, dates]);
   const catMap = new Map(cats.map(c => [LINE_TYPES.includes(c.type as never) ? c.type : 'Other', c]));
-  const shown = useMemo(() => [...all].filter(r => tab === 'all' || (tab === 'proj') === !!r.started)
-    .sort((a, b) => (a.started ? 0 : 1) - (b.started ? 0 : 1) || a.name.localeCompare(b.name)), [all, tab]);
+  const shown = useMemo(() => {
+    const dt = (r: Row, k: 'signed' | 'start' | 'end') => dates.get(r.id)?.[k] || null;
+    const byStage = (a: Row, b: Row) => (a.started ? 0 : 1) - (b.started ? 0 : 1) || a.name.localeCompare(b.name);
+    const cmp = (a: Row, b: Row): number => {
+      const { k, dir } = sort;
+      if (k === 'stage') return byStage(a, b);
+      if (k === 'name') return dir * a.name.localeCompare(b.name);
+      if (k === 'price') return dir * (price(a) - price(b)) || byStage(a, b);
+      const x = dt(a, k), y = dt(b, k);
+      if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1) || byStage(a, b);   // jobs with no date go last either way
+      return dir * x.localeCompare(y) || byStage(a, b);
+    };
+    return [...all].filter(r => tab === 'all' || (tab === 'proj') === !!r.started).sort(cmp);
+  }, [all, tab, sort, dates]);
+  const showDates = tab !== 'est';
+  const sortBy = (k: SortKey) => setSort(s => s.k === k ? { k, dir: s.dir === 1 ? -1 : 1 } : { k, dir: k === 'name' ? 1 : -1 });
+  const sortTh = (k: SortKey, label: string, cls = '') => (
+    <th className={`th ${cls}`} aria-sort={sort.k === k ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+      <button className="uppercase tracking-[inherit] hover:text-ink" onClick={() => sortBy(k)} title={`Sort by ${label.toLowerCase()}`}>{label}{sort.k === k ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}</button></th>);
   const pickable = shown.filter(r => !r.started);
   const pickedRows = all.filter(r => picked.has(r.id) && !r.started);
   const toggle = (id: string) => setPicked(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -75,8 +102,10 @@ export default function Home() {
       <div className="card p-0 overflow-x-auto">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b">
           <div className="seg-group" role="tablist" aria-label="Show">{([['all', 'All', all.length], ['est', 'Estimates', snap.estCount], ['proj', 'Projects', snap.projCount]] as const).map(([k, l, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`seg ${tab === k ? 'seg-on' : ''}`}>{l} <span className="text-muted tabular ml-0.5">{n}</span></button>)}</div>
+          {sort.k !== 'stage' && <button className="btn-sm" onClick={() => setSort({ k: 'stage', dir: 1 })}>Reset sort</button>}
+          <Link href="/report" className="btn-sm ml-auto">Project report →</Link>
           {canEdit && pickedRows.length > 0 && <>
-            <span className="ml-auto text-sm text-ink2">{pickedRows.length} selected</span>
+            <span className="text-sm text-ink2">{pickedRows.length} selected</span>
             <button className="btn" onClick={() => setPicked(new Set())}>Clear</button>
             <button className="btn text-bad!" onClick={() => setToDelete(pickedRows)}>Delete selected…</button>
           </>}
@@ -84,7 +113,9 @@ export default function Home() {
         <table className="w-full">
           <thead className="border-b"><tr>
             {canEdit && <th className="th w-8">{pickable.length > 0 && <input type="checkbox" aria-label="Select all estimates" checked={pickable.every(r => picked.has(r.id))} onChange={e => setPicked(e.target.checked ? new Set(pickable.map(r => r.id)) : new Set())} />}</th>}
-            <th className="th">Job</th><th className="th">Stage</th><th className="th text-right">Price</th><th className="th text-right">Budget</th><th className="th text-right">Actual</th><th className="th w-40">Spent</th><th className="th text-right">Left</th>{canEdit && <th className="th w-32" />}
+            {sortTh('name', 'Job')}<th className="th">Stage</th>
+            {showDates && <>{sortTh('signed', 'Signed')}{sortTh('start', 'Start')}{sortTh('end', 'Closed')}</>}
+            {sortTh('price', 'Price', 'text-right')}<th className="th text-right">Budget</th><th className="th text-right">Actual</th><th className="th w-40">Spent</th><th className="th text-right">Left</th>{canEdit && <th className="th w-32" />}
           </tr></thead>
           <tbody>
             {shown.map(r => { const b = Number(r.budget), a = Number(r.actual), pct = b ? a / b * 100 : 0; return (
@@ -92,7 +123,8 @@ export default function Home() {
                 {canEdit && <td className="td" onClick={e => e.stopPropagation()}>{!r.started && <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />}</td>}
                 <td className="td py-2"><div className="font-medium">{r.name}</div><div className="text-xs text-muted">{[r.client, r.ref, r.estimate_no && `Wave #${r.estimate_no}`, SCOPES.find(s => s.id === r.scope)?.label].filter(Boolean).join(' · ')}</div></td>
                 <td className="td"><span className={`pill ${r.started ? 'tone-green' : 'tone-amber'}`}>{r.started ? 'Project' : 'Estimate'}</span></td>
-                <td className="td text-right">{money(r.started ? Number(r.contract_total) : Number(r.quoted), 0)}</td>
+                {showDates && (['signed', 'start', 'end'] as const).map(k => <td key={k} className="td whitespace-nowrap text-sm tabular-nums">{r.started ? (fmtDate(dates.get(r.id)?.[k]) || <span className="text-muted">—</span>) : ''}</td>)}
+                <td className="td text-right">{money(price(r), 0)}</td>
                 <td className="td text-right">{money(b, 0)}</td>
                 <td className="td text-right">{r.started ? money(a, 0) : '—'}</td>
                 <td className="td">{r.started && <div className="flex items-center gap-2"><div className="flex-1 meter"><div className={`${pct > 100 ? 'bg-bad-bar' : pct >= 90 ? 'bg-warn-bar' : 'bg-info-bar'}`} style={{ width: `${Math.min(100, pct)}%` }} /></div><span className="text-xs w-10 text-right">{pct.toFixed(0)}%</span></div>}</td>
@@ -101,7 +133,7 @@ export default function Home() {
                   <button className="btn-sm" title={`Rename ${r.name}`} aria-label={`Rename ${r.name}`} onClick={() => setToRename(r)}>Rename</button>
                   {!r.started && <button className="btn-sm text-bad" title={`Delete ${r.name}`} aria-label={`Delete ${r.name}`} onClick={() => setToDelete([r])}>Delete</button>}</td>}
               </tr>); })}
-            {rows && !shown.length && <tr><td className="td p-6 text-muted" colSpan={9}>No jobs here yet.</td></tr>}
+            {rows && !shown.length && <tr><td className="td p-6 text-muted" colSpan={showDates ? 12 : 9}>No jobs here yet.</td></tr>}
           </tbody>
         </table>
       </div>

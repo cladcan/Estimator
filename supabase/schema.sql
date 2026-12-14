@@ -201,9 +201,12 @@ alter table costs add column if not exists method text;   -- how it was paid: ca
 alter table jobs add column if not exists cash_agreed numeric;
 alter table jobs add column if not exists cash_no_hst boolean not null default false;  -- cash part agreed with no HST
 alter table jobs add column if not exists holdback_pct numeric;
+alter table jobs add column if not exists contract_signed date; -- day the client signed the contract
 alter table jobs add column if not exists start_date date;      -- real start on site
-alter table jobs add column if not exists closed_date date;     -- closing / completion date
+alter table jobs add column if not exists closed_date date;     -- end date: work finished
 alter table jobs add column if not exists site_address text;
+alter table jobs add column if not exists site_supervisor text;
+alter table jobs add column if not exists invoice_no text;
 alter table jobs add column if not exists client_phone text;
 alter table jobs add column if not exists client_email text;
 alter table jobs add column if not exists record_notes text;

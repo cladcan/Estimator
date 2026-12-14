@@ -1,5 +1,5 @@
 'use client';
-// The project record and the money in and out of a job: client payments against the agreed
+// The project record (site and client contact; the key dates sit in the job header) and the money in and out of a job: client payments against the agreed
 // cash / non-cash split, holdback, installers and what was paid to them.
 import { useState } from 'react';
 import { clientBalance, hstOf, installerBalance, money, r2 } from '@/lib/calc';
@@ -31,20 +31,14 @@ const MethodSelect = ({ value, disabled, onChange }: { value: string; disabled: 
 // ───── Project record ─────
 export function ProjectRecordPanel({ job, editable, patchJob }: { job: Job; editable: boolean; patchJob: (p: Partial<Job>) => unknown }) {
   const [open, setOpen] = useState(true);
-  const startedOn = job.started ? job.started.slice(0, 10) : '';
   const status = job.closed_date ? `Closed ${job.closed_date}` : job.start_date || job.started ? 'Running' : '';
-  const date = (label: string, key: 'start_date' | 'closed_date', hint?: string) => (
-    <label className="text-sm text-ink2 flex flex-col gap-1">{label}
-      <input type="date" className="input w-40" disabled={!editable} value={job[key] || ''} onChange={e => patchJob({ [key]: e.target.value || null })} />
-      {hint && <span className="text-xs text-muted">{hint}</span>}</label>
-  );
   return (
     <div className="card space-y-3">
       <Head title="Project record" open={open} setOpen={setOpen} right={status && <span className={`pill ${job.closed_date ? 'tone-gray' : 'tone-green'}`}>{status}</span>} />
       {open && <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {date('Start date on site', 'start_date', !job.start_date && startedOn ? `Started in the app on ${startedOn}` : undefined)}
-        {date('Closing date', 'closed_date', 'When the job was finished and closed')}
         <label className="text-sm text-ink2 flex flex-col gap-1 lg:col-span-2">Site address<TextInput value={job.site_address ?? null} disabled={!editable} onChange={v => patchJob({ site_address: v || null })} /></label>
+        <label className="text-sm text-ink2 flex flex-col gap-1">Site supervisor<TextInput value={job.site_supervisor ?? null} disabled={!editable} onChange={v => patchJob({ site_supervisor: v || null })} /></label>
+        <label className="text-sm text-ink2 flex flex-col gap-1">Invoice #<TextInput value={job.invoice_no ?? null} disabled={!editable} onChange={v => patchJob({ invoice_no: v || null })} /></label>
         <label className="text-sm text-ink2 flex flex-col gap-1">Client phone<TextInput value={job.client_phone ?? null} disabled={!editable} onChange={v => patchJob({ client_phone: v || null })} /></label>
         <label className="text-sm text-ink2 flex flex-col gap-1">Client email<TextInput value={job.client_email ?? null} disabled={!editable} onChange={v => patchJob({ client_email: v || null })} /></label>
         <label className="text-sm text-ink2 flex flex-col gap-1 lg:col-span-2">Notes<TextInput value={job.record_notes ?? null} disabled={!editable} placeholder="Anything to remember about this job" onChange={v => patchJob({ record_notes: v || null })} /></label>
