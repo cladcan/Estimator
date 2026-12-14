@@ -16,6 +16,7 @@ Stack: Next.js on Vercel, Supabase (Postgres, auth, realtime). Access is enforce
 4. Sign in with the username only (e.g. `yourname`).
 5. Adding people: Settings → People and access → "Email an invite" sends a link where they choose their own password.
    Supabase → Authentication → URL Configuration: set Site URL to the app's address and add `https://<app>/**` to Redirect URLs.
+   "Forgot password?" on the sign-in page emails a reset link to people who sign in with an email (the same Redirect URLs setting applies). Username logins have no inbox: the admin uses "Password link" in Settings instead.
    Supabase's built-in mailer only reaches your Supabase team and a few emails an hour; when it can't send, the app shows the invite link to copy and send yourself (or set up custom SMTP in Supabase).
 
 ## Development
