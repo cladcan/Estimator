@@ -1,6 +1,6 @@
 'use client';
 import { createContext, useContext, useEffect, useState } from 'react';
-import type { Session } from '@supabase/supabase-js';
+import { createClient, type Session } from '@supabase/supabase-js';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { supabase, initialHash } from '@/lib/supabase';
@@ -17,6 +17,41 @@ export const toUser = (e: string) => (e.endsWith('@' + DOMAIN) ? e.split('@')[0]
 const hashParams = new URLSearchParams(initialHash.replace(/^#/, ''));
 const linkType = hashParams.get('type'); // 'invite' | 'recovery' | 'magiclink' | 'signup'
 const linkError = hashParams.get('error_description');
+
+// Reset emails use the implicit flow so the link works on any device or browser, not only the one that asked:
+// the link lands with the tokens and type=recovery in the hash, which the code above already handles.
+const resetClient = () => createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://localhost:54321',
+  (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) || 'missing-key',
+  { auth: { flowType: 'implicit', persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }
+);
+
+function ForgotPassword({ initial, onBack }: { initial: string; onBack: () => void }) {
+  const [who, setWho] = useState(initial); const [err, setErr] = useState(''); const [sent, setSent] = useState(''); const [busy, setBusy] = useState(false);
+  return (
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <form className="bg-white shadow rounded-lg p-6 w-full max-w-sm space-y-3" onSubmit={async e => {
+        e.preventDefault(); setErr(''); setSent('');
+        const email = toEmail(who);
+        if (email.endsWith('@' + DOMAIN)) return setErr('Username logins have no inbox to send a link to. Ask your admin for a password link (Settings → People and access).');
+        setBusy(true);
+        const { error } = await resetClient().auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/` });
+        setBusy(false);
+        if (error) setErr(/rate|limit|seconds/i.test(error.message) ? 'Too many reset emails just now. Wait a few minutes and try again, or ask your admin for a password link.' : error.message);
+        else setSent(email);
+      }}>
+        <h1 className="text-2xl font-semibold">Reset your password</h1>
+        {sent ? <p className="text-sm text-gray-700">If <b>{sent}</b> has an account, an email with a reset link is on its way. Open it to choose a new password. It can take a few minutes; check spam too.</p> : <>
+          <p className="text-sm text-gray-600">Enter the email you sign in with and we&apos;ll email you a link to choose a new password.</p>
+          <input className="input" type="email" placeholder="Email" autoComplete="email" value={who} onChange={e => setWho(e.target.value)} required />
+          {err && <p className="text-sm text-red-600">{err}</p>}
+          <button className="btn-primary w-full" disabled={busy}>{busy ? 'Sending…' : 'Email me a reset link'}</button>
+        </>}
+        <button type="button" className="text-sm underline" onClick={onBack}>Back to sign in</button>
+      </form>
+    </div>
+  );
+}
 
 const areaOf = (path: string): Area | 'settings' => path.startsWith('/catalogue') ? 'catalogue' : path.startsWith('/library') ? 'library' : path.startsWith('/settings') ? 'settings' : 'jobs';
 const PAGES: Record<Area, string> = { jobs: '/', catalogue: '/catalogue', library: '/library' };
@@ -50,6 +85,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   const [access, setAccess] = useState<Access | null>(null);
   const [needPassword, setNeedPassword] = useState(linkType === 'invite' || linkType === 'recovery');
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [forgot, setForgot] = useState(false);
   const [user, setUser] = useState(''); const [pw, setPw] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
 
   const reloadSettings = async () => { const { data } = await supabase.from('settings').select('*').eq('id', 1).maybeSingle(); if (data) setSettings({ ...DEFAULT_SETTINGS, ...data }); };
@@ -78,6 +114,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   }, [session]);
 
   if (session === undefined || (session && role === undefined)) return <div className="p-8 text-gray-500">Loading…</div>;
+  if (!session && forgot) return <ForgotPassword initial={user.includes('@') ? user : ''} onBack={() => setForgot(false)} />;
   if (!session) return (
     <div className="min-h-screen flex items-center justify-center p-4">
       <form className="bg-white shadow rounded-lg p-6 w-full max-w-sm space-y-3" onSubmit={async e => {
@@ -91,7 +128,8 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
         {err && <p className="text-sm text-red-600">{err}</p>}
         <button className="btn-primary w-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         {linkError && <p className="text-sm text-amber-700">That link didn&apos;t work ({linkError.toLowerCase()}). Ask your admin for a new one.</p>}
-        <p className="text-xs text-gray-500">Accounts are set up by the admin. Forgot your password? Ask the admin for a reset link.</p>
+        <button type="button" className="text-sm underline" onClick={() => { setErr(''); setForgot(true); }}>Forgot password?</button>
+        <p className="text-xs text-gray-500">Accounts are set up by the admin. Signing in with a username? Ask the admin for a password link.</p>
       </form>
     </div>
   );
