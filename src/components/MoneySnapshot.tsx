@@ -23,7 +23,7 @@ export default function MoneySnapshot({ jobs, st }: { jobs: JobRow[]; st: Settin
   useEffect(() => {
     Promise.all([
       supabase.from('payments').select('*'), supabase.from('installer_payments').select('*'), supabase.from('installers').select('*'),
-      supabase.from('jobs').select('id, tax, cash_agreed, cash_no_hst, holdback_pct, closed_date'),
+      supabase.from('jobs').select('*'),
     ]).then(([p, ip, i, j]) => {
       if (p.error || ip.error || i.error || j.error) { setReady(false); return; }
       setPays(p.data as Payment[]); setIps(ip.data as InstallerPayment[]); setIns(i.data as Installer[]); setJm(j.data as JobMoney[]); setReady(true);
