@@ -56,30 +56,30 @@ export default function SectionCard({ v, sec, num }: { v: JobView; sec: Section;
 
   return (
     <div className={`card p-0 ${sec.proj_off ? 'opacity-60' : ''}`}>
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b bg-slate-50 rounded-t-lg">
-        <button className="text-gray-500 w-5" onClick={toggleFold} title={fold ? 'Expand' : 'Collapse'}>{fold ? '▸' : '▾'}</button>
-        <span className="text-gray-400 font-semibold w-6 text-right">{num}.</span>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b bg-hover rounded-t-lg">
+        <button className="text-muted w-5" onClick={toggleFold} title={fold ? 'Expand' : 'Collapse'}><span className="chev" data-open={!(fold)} aria-hidden="true">▸</span></button>
+        <span className="text-faint font-semibold w-6 text-right">{num}.</span>
         <TextInput className="font-semibold max-w-xs" value={sec.name} disabled={!editable} onChange={name => api.patchSection(sec.id, { name })} />
-        {sec.lib && <span className="pill bg-slate-200 text-slate-700">{sec.lib}</span>}
-        {sec.tier && <span className="pill bg-violet-100 text-violet-800">{sec.tier}</span>}
-        {sec.proj_only && <span className="pill bg-orange-100 text-orange-800">Not in budget</span>}
-        {secCO && <span className="pill bg-indigo-100 text-indigo-800">{coLabel(d.cos, secCO.id)}{secCO.issued ? '' : ' (open)'}</span>}
-        {sec.proj_off && <span className="pill bg-gray-200">Removed</span>}
-        <label className="text-xs text-gray-500 flex items-center gap-1 ml-2">Area SF<NumInput className="w-24" value={sec.area} disabled={!editable} onChange={area => api.patchSection(sec.id, { area })} /></label>
-        {hasSheets && <label className="text-xs text-gray-500 flex items-center gap-1">Sheet SF<NumInput className="w-20" value={sec.sheet_sqft} disabled={!estEditable} onChange={sheet_sqft => api.patchSection(sec.id, { sheet_sqft })} /></label>}
+        {sec.lib && <span className="pill bg-track text-ink2">{sec.lib}</span>}
+        {sec.tier && <span className="pill tone-violet">{sec.tier}</span>}
+        {sec.proj_only && <span className="pill tone-orange">Not in budget</span>}
+        {secCO && <span className="pill tone-blue">{coLabel(d.cos, secCO.id)}{secCO.issued ? '' : ' (open)'}</span>}
+        {sec.proj_off && <span className="pill bg-track">Removed</span>}
+        <label className="text-xs text-muted flex items-center gap-1 ml-2">Area SF<NumInput className="w-24" value={sec.area} disabled={!editable} onChange={area => api.patchSection(sec.id, { area })} /></label>
+        {hasSheets && <label className="text-xs text-muted flex items-center gap-1">Sheet SF<NumInput className="w-20" value={sec.sheet_sqft} disabled={!estEditable} onChange={sheet_sqft => api.patchSection(sec.id, { sheet_sqft })} /></label>}
         <div className="ml-auto flex items-center gap-3 text-sm">
           {project ? <>
-            <span className="text-gray-500">Budget</span><b>{money(tx(tot.budget))}</b>
-            <span className="text-gray-500">Actual</span><b className={tot.actual > tot.budget ? 'text-red-600' : ''}>{money(tx(tot.actual))}</b>
-            <span className={tot.budget - tot.actual < 0 ? 'text-red-600' : 'text-green-700'}>{money(tx(tot.budget - tot.actual))}</span>
-          </> : <><b>{money(tx(tot.est))}</b>{sec.area ? <span className="text-gray-500 text-xs">{perSf(tot.est, sec.area)}/SF</span> : null}</>}
+            <span className="text-muted">Budget</span><b>{money(tx(tot.budget))}</b>
+            <span className="text-muted">Actual</span><b className={tot.actual > tot.budget ? 'text-bad' : ''}>{money(tx(tot.actual))}</b>
+            <span className={tot.budget - tot.actual < 0 ? 'text-bad' : 'text-ok'}>{money(tx(tot.budget - tot.actual))}</span>
+          </> : <><b>{money(tx(tot.est))}</b>{sec.area ? <span className="text-muted text-xs">{perSf(tot.est, sec.area)}/SF</span> : null}</>}
         </div>
       </div>
       {project && (
-        <div className="px-3 pt-1"><div className="h-1.5 bg-gray-200 rounded"><div className={`h-1.5 rounded ${meterPct > 100 ? 'bg-red-500' : meterPct >= 90 ? 'bg-amber-500' : 'bg-blue-600'}`} style={{ width: `${Math.min(100, meterPct)}%` }} /></div></div>
+        <div className="px-3 pt-1"><div className="meter"><div className={`${meterPct > 100 ? 'bg-bad-bar' : meterPct >= 90 ? 'bg-warn-bar' : 'bg-info-bar'}`} style={{ width: `${Math.min(100, meterPct)}%` }} /></div></div>
       )}
       {!fold && <div className="p-3 space-y-2">
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 items-center">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink2 items-center">
           {!subtrade && <label className="flex items-center gap-1">Markup default
             <select className="input w-auto py-0" disabled={!estEditable} value={sec.mk || ''} onChange={e => api.patchSection(sec.id, { mk: (e.target.value || null) as 'Y' | 'N' | null })}>
               <option value="">Auto</option><option value="Y">Markup</option><option value="N">No markup</option></select></label>}
@@ -100,10 +100,10 @@ export default function SectionCard({ v, sec, num }: { v: JobView; sec: Section;
         {project && phases.length > 0 && (
           <div className="flex flex-wrap gap-1 text-xs">
             {[['all', 'All phases together'], ['p1', 'Phase 1'], ...phases.map(p => [p.id, p.name])].map(([k, l]) => (
-              <button key={k} onClick={() => setPhaseTab(k)} className={`btn-sm ${phaseTab === k ? 'bg-slate-900! text-white' : ''}`}>{l}</button>))}
+              <button key={k} onClick={() => setPhaseTab(k)} className={`btn-sm ${phaseTab === k ? 'btn-current' : ''}`}>{l}</button>))}
             {phaseTab !== 'all' && phaseTab !== 'p1' && editable && <>
               <TextInput className="w-32 py-0 text-xs" value={phases.find(p => p.id === phaseTab)?.name} onChange={name => api.patchPhase(phaseTab, { name })} />
-              <button className="btn-sm text-red-600" onClick={() => { const p = phases.find(x => x.id === phaseTab)!; if (confirm(`Remove ${p.name} and its actual costs?`)) { api.removePhase(p); setPhaseTab('all'); } }}>Remove phase</button></>}
+              <button className="btn-sm text-bad" onClick={() => { const p = phases.find(x => x.id === phaseTab)!; if (confirm(`Remove ${p.name} and its actual costs?`)) { api.removePhase(p); setPhaseTab('all'); } }}>Remove phase</button></>}
           </div>
         )}
 
@@ -139,7 +139,7 @@ export default function SectionCard({ v, sec, num }: { v: JobView; sec: Section;
             {editable && <><button className="btn-sm" onClick={() => api.moveSection(sec.id, -1)}>↑</button><button className="btn-sm" onClick={() => api.moveSection(sec.id, 1)}>↓</button></>}
             {editable && (sec.proj_off
               ? <button className="btn-sm" onClick={() => api.patchSection(sec.id, { proj_off: false })}>Put back</button>
-              : <button className="btn-sm text-red-600" disabled={secLocked} onClick={() => {
+              : <button className="btn-sm text-bad" disabled={secLocked} onClick={() => {
                 if (started && !sec.proj_only && !sec.co_id) { if (confirm('Hide this section from the project? It stays on the estimate and can be put back.')) api.patchSection(sec.id, { proj_off: true }); }
                 else if (confirm(`Delete section "${sec.name}" and its lines?`)) api.deleteSection(sec.id);
               }}>{started && !sec.proj_only && !sec.co_id ? 'Remove from project' : 'Delete section'}</button>)}
@@ -167,47 +167,47 @@ function LineRow({ v, l, sec, editable, estEditable, phaseAll, jobArea }: { v: J
   const cols = project ? 11 : 10;
 
   return (<>
-    <tr className={`border-t ${l.of_line ? 'bg-slate-50' : ''}`}>
+    <tr className={`border-t ${l.of_line ? 'bg-hover' : ''}`}>
       <td className="td"><div className="flex items-center gap-1">
-        {project && <button className="text-xs text-gray-400 w-4" onClick={() => setOpen(!open)} title="Cost breakdown">{open ? '▾' : '▸'}{costs.length ? '' : ''}</button>}
+        {project && <button className="text-xs text-faint w-4" onClick={() => setOpen(!open)} title="Cost breakdown"><span className="chev" data-open={!!(open)} aria-hidden="true">▸</span>{costs.length ? '' : ''}</button>}
         <TextInput value={l.name} disabled={!v.editable} onChange={name => api.patchLine(l.id, { name })} />
-        {notInBudget && <span className="pill bg-orange-100 text-orange-800">Not in budget</span>}
-        {l.co_id && <span className="pill bg-indigo-100 text-indigo-800">{coLabel(d.cos, l.co_id)}</span>}
-        {costs.length > 0 && <span className="pill bg-slate-200">{costs.length} cost{costs.length > 1 ? 's' : ''}</span>}
-        {l.rate_note && <span className="text-[10px] text-gray-400" title={l.rate_note}>ⓘ</span>}
+        {notInBudget && <span className="pill tone-orange">Not in budget</span>}
+        {l.co_id && <span className="pill tone-blue">{coLabel(d.cos, l.co_id)}</span>}
+        {costs.length > 0 && <span className="pill bg-track">{costs.length} cost{costs.length > 1 ? 's' : ''}</span>}
+        {l.rate_note && <span className="text-[10px] text-faint" title={l.rate_note}>ⓘ</span>}
       </div></td>
       <td className="td"><select className="input py-0" disabled={!estEditable} value={l.type} onChange={ev => api.patchLine(l.id, { type: ev.target.value as Line['type'] })}>{LINE_TYPES.map(t => <option key={t}>{t}</option>)}</select></td>
       {!project && <td className="td"><select className="input py-0" disabled={!estEditable} value={l.role || ''} onChange={ev => api.patchLine(l.id, { role: (ev.target.value || null) as Line['role'] })}><option value="">—</option>{LINE_ROLES.map(r => <option key={r}>{r}</option>)}</select></td>}
-      <td className="td">{sub ? <span className="text-xs text-gray-400">No</span> :
-        <button disabled={!estEditable} className={`pill ${mk === 'Y' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`} onClick={() => api.patchLine(l.id, { mk: mk === 'Y' ? 'N' : 'Y' })}>{mk === 'Y' ? 'Markup' : 'No'}</button>}</td>
+      <td className="td">{sub ? <span className="text-xs text-faint">No</span> :
+        <button disabled={!estEditable} className={`pill ${mk === 'Y' ? 'tone-green' : 'tone-gray'}`} onClick={() => api.patchLine(l.id, { mk: mk === 'Y' ? 'N' : 'Y' })}>{mk === 'Y' ? 'Markup' : 'No'}</button>}</td>
       {project ? <>
         {isCO && editable ? <>
           <td className="td"><NumInput value={l.bud_qty} onChange={q => api.patchLine(l.id, { bud_qty: q, budget: r2(Number(q || 0) * Number(l.bud_rate || 0)) })} /></td>
           <td className="td"><NumInput value={l.bud_rate} onChange={r => api.patchLine(l.id, { bud_rate: r, budget: r2(Number(l.bud_qty || 0) * Number(r || 0)) })} /></td>
-        </> : <><td className="td text-right text-gray-600">{l.of_line ? '' : fmtN(l.bud_qty)}</td><td className="td text-right text-gray-600">{l.of_line ? '' : fmtN(l.bud_rate)}</td></>}
-        <td className="td text-right">{l.of_line ? '' : budget === null ? <span className="text-xs text-gray-400">—</span> : money(tx(budget))}</td>
-        {phaseAll ? <td className="td text-xs text-gray-500">{copies.length + 1} phases</td> : <>
-          <td className="td">{l.role === 'sheets' ? <span className="text-xs text-gray-500">{fmtN(a?.sheetArea)} SF</span> :
+        </> : <><td className="td text-right text-ink2">{l.of_line ? '' : fmtN(l.bud_qty)}</td><td className="td text-right text-ink2">{l.of_line ? '' : fmtN(l.bud_rate)}</td></>}
+        <td className="td text-right">{l.of_line ? '' : budget === null ? <span className="text-xs text-faint">—</span> : money(tx(budget))}</td>
+        {phaseAll ? <td className="td text-xs text-muted">{copies.length + 1} phases</td> : <>
+          <td className="td">{l.role === 'sheets' ? <span className="text-xs text-muted">{fmtN(a?.sheetArea)} SF</span> :
             <NumInput value={l.act_qty} auto={a?.qtyAuto ? a.qty : undefined} disabled={!editable} onChange={q => api.patchLine(l.id, { act_qty: q, act_date: l.act_date || new Date().toISOString().slice(0, 10) })} />}</td>
           <td className="td"><NumInput value={l.act_rate} auto={a?.rateAuto ? a.rate : (l.act_rate === null ? (l.bud_rate ?? undefined) : undefined)} disabled={!editable || l.role === 'sheets'} onChange={r => api.patchLine(l.id, { act_rate: r })} /></td>
         </>}
         <td className="td text-right font-medium">{money(tx(actual))}</td>
-        <td className={`td text-right ${budget !== null && budget - actual < 0 ? 'text-red-600' : ''}`}>{budget === null || l.of_line ? '' : money(tx(budget - actual))}</td>
+        <td className={`td text-right ${budget !== null && budget - actual < 0 ? 'text-bad' : ''}`}>{budget === null || l.of_line ? '' : money(tx(budget - actual))}</td>
       </> : <>
         <td className="td">{<NumInput value={l.est_qty} auto={e?.qtyAuto ? e.qty : undefined} disabled={!estEditable} onChange={q => api.patchLine(l.id, { est_qty: q })} />}</td>
-        <td className="td">{l.role === 'sheets' ? <span className="text-xs text-gray-500 block text-right">{fmtN(e?.sheetArea)} SF</span> :
+        <td className="td">{l.role === 'sheets' ? <span className="text-xs text-muted block text-right">{fmtN(e?.sheetArea)} SF</span> :
           <NumInput value={l.est_rate} auto={e?.rateAuto ? e.rate : undefined} disabled={!estEditable} onChange={r => api.patchLine(l.id, { est_rate: r })} />}</td>
         <td className="td text-right font-medium">{l.role === 'sheets' ? '' : money(tx(e?.amount ?? 0))}</td>
-        <td className="td text-right text-xs text-gray-500">{sec.area && e?.amount ? money((e.amount) / Number(sec.area)) : ''}</td>
-        <td className="td text-right text-xs text-gray-500">{jobArea && e?.amount ? money(e.amount / jobArea) : ''}</td>
+        <td className="td text-right text-xs text-muted">{sec.area && e?.amount ? money((e.amount) / Number(sec.area)) : ''}</td>
+        <td className="td text-right text-xs text-muted">{jobArea && e?.amount ? money(e.amount / jobArea) : ''}</td>
       </>}
-      <td className="td text-right">{(estEditable || (editable && (l.proj_only || isCO))) && !l.of_line && <button className="text-red-500" title="Delete line" onClick={() => confirm(`Delete "${l.name || 'line'}"?`) && api.deleteLine(l.id)}>×</button>}</td>
+      <td className="td text-right">{(estEditable || (editable && (l.proj_only || isCO))) && !l.of_line && <button className="text-bad" title="Delete line" onClick={() => confirm(`Delete "${l.name || 'line'}"?`) && api.deleteLine(l.id)}>×</button>}</td>
     </tr>
     {project && open && (
-      <tr className="bg-slate-50"><td colSpan={cols} className="px-8 py-2">
-        <div className="text-xs text-gray-500 mb-1">Cost breakdown (added on top of the line&apos;s own actual). Tick &ldquo;incl. HST&rdquo; when the qty × rate you type is the receipt total with tax; only the pre-tax part counts against the budget.</div>
+      <tr className="bg-hover"><td colSpan={cols} className="px-8 py-2">
+        <div className="text-xs text-muted mb-1">Cost breakdown (added on top of the line&apos;s own actual). Tick &ldquo;incl. HST&rdquo; when the qty × rate you type is the receipt total with tax; only the pre-tax part counts against the budget.</div>
         <table className="w-full max-w-4xl"><tbody>
-          {costs.length > 0 && <tr className="text-[10px] uppercase text-gray-400"><td className="px-2">Invoice / description</td><td className="px-2">Qty</td><td className="px-2">Rate</td><td className="px-2">Tax</td><td className="px-2 text-right">Pre-tax</td><td className="px-2">Date</td><td className="px-2">Paid by</td><td /></tr>}
+          {costs.length > 0 && <tr className="text-[10px] uppercase text-faint"><td className="px-2">Invoice / description</td><td className="px-2">Qty</td><td className="px-2">Rate</td><td className="px-2">Tax</td><td className="px-2 text-right">Pre-tax</td><td className="px-2">Date</td><td className="px-2">Paid by</td><td /></tr>}
           {costs.map(c => {
             const split = (p: { qty?: number | null; rate?: number | null; tax_in?: boolean }) => {
               const qty = p.qty !== undefined ? p.qty : c.qty, rate = p.rate !== undefined ? p.rate : c.rate, tax_in = p.tax_in ?? c.tax_in;
@@ -220,15 +220,15 @@ function LineRow({ v, l, sec, editable, estEditable, phaseAll, jobArea }: { v: J
               <td className="td w-24"><NumInput value={c.rate} disabled={!editable} placeholder="rate" onChange={rate => api.patchCost(c.id, split({ rate }))} /></td>
               <td className="td w-28 whitespace-nowrap"><label className="flex items-center gap-1 text-xs" title={`On: the amount typed includes ${st.tax_pct}% HST, which is taken out. Off: the amount typed is already before tax.`}>
                 <input type="checkbox" disabled={!editable} checked={!!c.tax_in} onChange={ev => api.patchCost(c.id, split({ tax_in: ev.target.checked }))} />incl. HST</label></td>
-              <td className="td w-32 text-right">{money(tx(Number(c.amount)))}{Number(c.tax) > 0 && <div className="text-[10px] text-gray-500">+ {money(Number(c.tax))} HST</div>}</td>
+              <td className="td w-32 text-right">{money(tx(Number(c.amount)))}{Number(c.tax) > 0 && <div className="text-[10px] text-muted">+ {money(Number(c.tax))} HST</div>}</td>
               <td className="td w-36"><input className="input" type="date" disabled={!editable} value={c.date || ''} onChange={ev => api.patchCost(c.id, { date: ev.target.value || null })} /></td>
               <td className="td w-32"><select className="input" disabled={!editable} value={c.method || ''} title="How this cost was paid" onChange={ev => api.patchCost(c.id, { method: ev.target.value || null })}>
                 <option value="">—</option>{COST_METHODS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
-                {c.method === 'cash' && v.receiptCostIds && !v.receiptCostIds.has(c.id) && <div className="text-[10px] text-[var(--warn)]">no receipt on file</div>}</td>
-              <td className="td w-6">{editable && <button className="text-red-500" onClick={() => api.deleteCost(c.id)}>×</button>}</td>
+                {c.method === 'cash' && v.receiptCostIds && !v.receiptCostIds.has(c.id) && <div className="text-[10px] text-warn">no receipt on file</div>}</td>
+              <td className="td w-6">{editable && <button className="text-bad" onClick={() => api.deleteCost(c.id)}>×</button>}</td>
             </tr>); })}
         </tbody></table>
-        {costs.some(c => Number(c.tax) > 0) && <div className="text-xs text-gray-500 mt-1">HST paid on these costs: {money(costs.reduce((a, c) => a + Number(c.tax || 0), 0))} (not counted in actual)</div>}
+        {costs.some(c => Number(c.tax) > 0) && <div className="text-xs text-muted mt-1">HST paid on these costs: {money(costs.reduce((a, c) => a + Number(c.tax || 0), 0))} (not counted in actual)</div>}
         {editable && <button className="btn-sm mt-1" onClick={() => api.addCost(l)}>+ Cost</button>}
       </td></tr>
     )}
@@ -240,8 +240,8 @@ function TodoRow({ v, l, editable, cols }: { v: JobView; l: Line; editable: bool
   return (
     <tr className="border-t"><td className="td" colSpan={cols - 1}><div className="flex items-center gap-2">
       <input type="checkbox" disabled={!editable} checked={l.done} onChange={e => api.patchLine(l.id, { done: e.target.checked })} />
-      <TextInput className={l.done ? 'line-through text-gray-400' : ''} value={l.name} disabled={!editable} placeholder="To-do" onChange={name => api.patchLine(l.id, { name })} />
-      <input className={`input w-40 ${!l.done && l.date && l.date < new Date().toISOString().slice(0, 10) ? 'text-red-600 border-red-400' : ''}`} type="date" disabled={!editable} value={l.date || ''} onChange={e => api.patchLine(l.id, { date: e.target.value || null })} />
-    </div></td><td className="td text-right">{editable && <button className="text-red-500" onClick={() => api.deleteLine(l.id)}>×</button>}</td></tr>
+      <TextInput className={l.done ? 'line-through text-faint' : ''} value={l.name} disabled={!editable} placeholder="To-do" onChange={name => api.patchLine(l.id, { name })} />
+      <input className={`input w-40 ${!l.done && l.date && l.date < new Date().toISOString().slice(0, 10) ? 'text-bad border-bad' : ''}`} type="date" disabled={!editable} value={l.date || ''} onChange={e => api.patchLine(l.id, { date: e.target.value || null })} />
+    </div></td><td className="td text-right">{editable && <button className="text-bad" onClick={() => api.deleteLine(l.id)}>×</button>}</td></tr>
   );
 }

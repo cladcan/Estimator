@@ -1,41 +1,182 @@
 @import "tailwindcss";
+
+/*
+ * Design tokens. Follows Paperclip's design guide: semantic names, never raw colours in components,
+ * minimal shadows (xs/sm), radius at most rounded-xl, visible focus rings.
+ * Motion follows Emil Kowalski's design-engineering rules: strong ease-out curves, UI motion under 300ms,
+ * press feedback on everything pressable, nothing animated on frequent or keyboard actions, and reduced motion respected.
+ */
 :root {
-  --bg: #f2f3f0; --surface: #fbfbf9; --sunk: #e9ebe7; --field: #ffffff; --ink: #171b1a; --ink2: #4b5450; --muted: #737d78;
-  --line: #d5d9d4; --accent: #1c5cab; --ok: #2e7d32; --warn: #9a5b00; --warn-soft: #fdf1dc; --bad: #c62828; --bad-soft: #fbe9e7;
+  /* Surfaces */
+  --bg: #f3f4f1; --surface: #fcfcfa; --sunk: #eef0ec; --field: #ffffff; --hover: #f1f3ef; --track: #e3e6e1;
+  /* Text */
+  --ink: #161a19; --ink2: #47504c; --muted: #6b7570; --faint: #98a19c;
+  /* Lines */
+  --line: #dde1dc; --line-strong: #c9cec8;
+  /* Brand and status: colour carries meaning only */
+  --primary: #24476d; --primary-hover: #1b3958; --primary-fg: #ffffff;
+  --accent: #1c5cab; --accent-soft: #eaf0f8;
+  --ok: #2b7a33; --ok-soft: #e8f3e9; --ok-bar: #3d8f46;
+  --warn: #93590a; --warn-soft: #fcf1de; --warn-bar: #d39a2c;
+  --bad: #bf2b2b; --bad-soft: #fbeceb; --bad-bar: #d64545;
+  --info-bar: #3a6fb5;
+  --ring: color-mix(in srgb, var(--accent) 45%, transparent);
+  --scrim: rgb(14 18 17 / 0.42);
+  /* Elevation: Paperclip keeps shadows minimal */
+  --shadow-xs: 0 1px 1px rgb(16 24 20 / 0.04);
+  --shadow-sm: 0 1px 2px rgb(16 24 20 / 0.06), 0 1px 1px rgb(16 24 20 / 0.03);
+  --shadow-pop: 0 0 0 1px rgb(16 24 20 / 0.04), 0 8px 24px -6px rgb(16 24 20 / 0.18);
+  /* Motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --press: 160ms;
+  /* Type */
   --display: "Barlow Condensed", "Arial Narrow", Arial, sans-serif; --body: "Barlow", "Segoe UI", Arial, sans-serif;
 }
-body { color: var(--ink); background: var(--bg); font-family: var(--body); font-size: 15px; }
-h1, h2, h3, .display { font-family: var(--display); }
+
+/* Expose the tokens as Tailwind colours: text-muted, bg-field, border-line, text-bad, … */
+@theme inline {
+  --color-bg: var(--bg); --color-surface: var(--surface); --color-sunk: var(--sunk); --color-field: var(--field); --color-hover: var(--hover); --color-track: var(--track);
+  --color-ink: var(--ink); --color-ink2: var(--ink2); --color-muted: var(--muted); --color-faint: var(--faint);
+  --color-line: var(--line); --color-line-strong: var(--line-strong);
+  --color-primary: var(--primary); --color-accent: var(--accent); --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok); --color-ok-soft: var(--ok-soft); --color-ok-bar: var(--ok-bar);
+  --color-warn: var(--warn); --color-warn-soft: var(--warn-soft); --color-warn-bar: var(--warn-bar);
+  --color-bad: var(--bad); --color-bad-soft: var(--bad-soft); --color-bad-bar: var(--bad-bar); --color-info-bar: var(--info-bar);
+  --color-scrim: var(--scrim);
+}
+
+@layer base {
+  /* Tailwind 4 borders default to currentColor, which drew black rules under every table row. */
+  *, ::before, ::after { border-color: var(--line); }
+  body { color: var(--ink); background: var(--bg); font-family: var(--body); font-size: 15px; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  h1, h2, h3, .display { font-family: var(--display); }
+  h1 { letter-spacing: -0.005em; }
+  ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  /* Money lines up in columns */
+  table, input[inputmode], input[type=number], .tabular { font-variant-numeric: tabular-nums; }
+  /* One focus style for the whole app (keyboard only) */
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+  a { text-underline-offset: 2px; }
+  summary { cursor: pointer; }
+  input[type=checkbox], input[type=radio] { accent-color: var(--primary); }
+  button:disabled, [aria-disabled=true] { cursor: not-allowed; }
+}
+
 @layer components {
-  .label { font-family: var(--display); font-weight: 600; font-size: 12.5px; letter-spacing: 0.09em; text-transform: uppercase; color: #36506a; }
-  .input { @apply rounded px-2 py-1 w-full text-sm; background: var(--field); border: 1px solid var(--line); }
-  .input:disabled { background: var(--surface); color: var(--ink2); }
-  .btn { @apply rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap disabled:opacity-50; background: var(--field); border: 1px solid var(--line); }
-  .btn:hover:not(:disabled) { background: var(--sunk); }
-  .btn-sm { @apply rounded px-2 py-0.5 text-xs whitespace-nowrap; background: var(--field); border: 1px solid var(--line); }
-  .btn-primary { @apply rounded-md px-3 py-1.5 text-sm font-medium text-white whitespace-nowrap disabled:opacity-50; background: #2b4d72; }
-  .btn-primary:hover:not(:disabled) { background: #1f3a58; }
-  .chip { @apply inline-flex items-center rounded-full px-3.5 py-1.5 text-[15px] font-medium whitespace-nowrap; background: var(--field); border: 1px solid var(--line); color: var(--accent); }
-  .chip:hover { background: #f4f7fb; }
+  .label { font-family: var(--display); font-weight: 600; font-size: 12.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink2); }
+
+  /* Inputs: quiet border, darker on hover, accent ring on focus */
+  .input { @apply rounded-md px-2 py-1 w-full text-sm; background: var(--field); border: 1px solid var(--line-strong); box-shadow: var(--shadow-xs);
+    transition: border-color 150ms ease, box-shadow 150ms ease; }
+  .input::placeholder { color: var(--faint); }
+  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); outline: none; }
+  .input:disabled { background: var(--surface); color: var(--ink2); box-shadow: none; border-color: var(--line); }
+
+  /* Buttons. Press feedback: scale(0.97) on :active, 160ms strong ease-out. Only transform/colour animate. */
+  .btn, .btn-sm, .btn-primary, .chip, .seg {
+    transition: transform var(--press) var(--ease-out), background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none;
+  }
+  .btn:active:not(:disabled), .btn-primary:active:not(:disabled), .chip:active, .seg:active:not(:disabled) { transform: scale(0.97); }
+  .btn-sm:active:not(:disabled) { transform: scale(0.95); }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap disabled:opacity-50; background: var(--field); border: 1px solid var(--line-strong); box-shadow: var(--shadow-xs); color: var(--ink); }
+  .btn-sm { @apply inline-flex items-center justify-center rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap disabled:opacity-50; background: var(--field); border: 1px solid var(--line-strong); color: var(--ink); }
+  .btn-primary { @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap disabled:opacity-50; color: var(--primary-fg); background: var(--primary); border: 1px solid transparent; box-shadow: var(--shadow-sm), inset 0 1px 0 rgb(255 255 255 / 0.08); }
+  .btn-danger { color: var(--primary-fg) !important; background: var(--bad) !important; }
+  .chip { @apply inline-flex items-center rounded-full px-3.5 py-1.5 text-[15px] font-medium whitespace-nowrap; background: var(--field); border: 1px solid var(--line-strong); color: var(--accent); }
+  .btn-on { background: var(--accent-soft) !important; border-color: color-mix(in srgb, var(--accent) 35%, var(--line)) !important; color: var(--accent) !important; }
+  /* Selected tab inside a row of .btn (dark pill) */
+  .btn-current { background: var(--ink) !important; border-color: var(--ink) !important; color: var(--field) !important; }
+
+  /* Hover only where a real pointer exists (touch screens fire hover on tap). */
+  @media (hover: hover) and (pointer: fine) {
+    .btn:hover:not(:disabled), .btn-sm:hover:not(:disabled) { background: var(--hover); border-color: var(--faint); }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 88%, black) !important; }
+    .chip:hover { background: var(--accent-soft); }
+    .seg:hover:not(:disabled):not(.seg-on) { color: var(--ink); }
+    .menu-item:hover { background: var(--hover); }
+  }
+
+  /* Segmented control */
   .seg-group { @apply inline-flex items-center rounded-lg p-0.5; background: var(--sunk); border: 1px solid var(--line); }
   .seg { @apply rounded-md px-3.5 py-1 text-sm font-medium whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed; color: var(--ink2); }
-  .seg:hover:not(:disabled):not(.seg-on) { color: var(--ink); }
   .seg-sm { @apply px-2.5 py-0.5 text-[13px]; }
-  .seg-on { background: var(--field); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
-  .btn-on { background: #e8eef7; border-color: #9fb5d3; color: var(--accent); }
-  .menu { @apply rounded-lg text-sm overflow-hidden; background: var(--field); border: 1px solid var(--line); box-shadow: 0 10px 30px -8px rgb(0 0 0 / 0.25); }
+  .seg-on { background: var(--field); color: var(--ink); box-shadow: var(--shadow-sm), 0 0 0 1px rgb(16 24 20 / 0.04); }
+
+  /* Menus and popovers: scale in from the trigger (top), 150ms ease-out; never from scale(0). */
+  .menu { @apply rounded-lg text-sm overflow-hidden; background: var(--field); border: 1px solid var(--line); box-shadow: var(--shadow-pop);
+    transform-origin: top left; transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+    @starting-style { opacity: 0; transform: translateY(-4px) scale(0.97); } }
+  .menu.right-0 { transform-origin: top right; }
   .menu-item { @apply block w-full text-left px-3 py-1.5; color: var(--ink); }
-  .menu-item:hover { background: var(--sunk); }
+
+  /* Dialogs: fade the scrim, scale the panel up from 0.96 around its centre. */
+  .dialog-backdrop { background: var(--scrim); transition: opacity 200ms var(--ease-out); @starting-style { opacity: 0; } }
+  .dialog { @apply rounded-xl; background: var(--field); border: 1px solid var(--line); box-shadow: var(--shadow-pop);
+    transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); @starting-style { opacity: 0; transform: translateY(6px) scale(0.96); } }
+  .dialog h2, .dialog h3 { font-size: 1.25rem; font-weight: 600; }
+
+  /* Toast: rises from the bottom, Sonner-like 400ms ease. */
+  .toast { @apply rounded-lg text-sm px-3.5 py-2.5; background: var(--ink); color: var(--field); box-shadow: var(--shadow-pop);
+    transition: opacity 400ms ease, transform 400ms ease; @starting-style { opacity: 0; transform: translateY(100%); } }
+
+  /* Badges and status tones: one colour per meaning, used everywhere */
   .badge { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap; border: 1px solid; }
-  .badge-blue { background: #e8eef7; color: #1c4f8f; border-color: #c3d3ea; }
-  .badge-green { background: #e7f3e8; color: #24672a; border-color: #bcdcbf; }
-  .badge-violet { background: #eeebfa; color: #4b3aa3; border-color: #d2cbf1; }
+  .badge-blue { background: var(--accent-soft); color: #1c4f8f; border-color: #c9d7ec; }
+  .badge-green { background: var(--ok-soft); color: #23662a; border-color: #c3dfc6; }
+  .badge-violet { background: #efecfa; color: #4b3aa3; border-color: #d6d0f2; }
+  .pill { @apply inline-flex items-center text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap; }
+  .tone-green { background: var(--ok-soft); color: #23662a; }
+  .tone-amber { background: var(--warn-soft); color: var(--warn); }
+  .tone-blue { background: var(--accent-soft); color: #1c4f8f; }
+  .tone-violet { background: #efecfa; color: #4b3aa3; }
+  .tone-orange { background: #fdebdc; color: #9a4a0c; }
+  .tone-red { background: var(--bad-soft); color: var(--bad); }
+  .tone-gray { background: var(--sunk); color: var(--ink2); }
+  .tone-yellow { background: #fbf3c8; color: #6d5a06; }
+
+  /* Progress bar: green/blue under 90%, amber 90–100%, red over */
+  .meter { @apply h-1.5 rounded-full overflow-hidden; background: var(--track); }
+  .meter > div { @apply h-full rounded-full; transition: width 300ms var(--ease-out); }
+
   .field { @apply flex flex-col gap-1 min-w-0; }
   .field > span { @apply text-xs font-medium; color: var(--muted); }
   .tile-label { @apply text-xs font-medium mb-1; color: var(--muted); }
-  .card { @apply rounded-lg p-4; background: var(--surface); border: 1px solid var(--line); }
+  .card { @apply rounded-xl p-4; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
   .tile { @apply rounded-lg p-4; background: var(--surface); border: 1px solid var(--line); }
-  .th { @apply text-left px-1.5 py-1 whitespace-nowrap; font-family: var(--display); font-weight: 600; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .card .tile { background: var(--sunk); border-color: transparent; }
+  .th { @apply text-left px-1.5 py-1.5 whitespace-nowrap; font-family: var(--display); font-weight: 600; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
   .td { @apply px-1.5 py-0.5 text-sm align-middle; }
-  .pill { @apply text-xs px-2 py-0.5 rounded-full whitespace-nowrap; }
+  tr.row-link { transition: background-color 120ms ease; }
+  @media (hover: hover) and (pointer: fine) { tr.row-link:hover { background: var(--hover); } }
+
+  /* <details> chevrons rotate instead of swapping glyphs */
+  details > summary { list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  .chev { display: inline-block; transition: transform 200ms var(--ease-out); }
+  details[open] > summary .chev, .chev[data-open=true] { transform: rotate(90deg); }
+}
+
+/* Reduced motion: keep fades, drop movement and scale. */
+@media (prefers-reduced-motion: reduce) {
+  .btn, .btn-sm, .btn-primary, .chip, .seg { transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
+  .btn:active, .btn-sm:active, .btn-primary:active, .chip:active, .seg:active { transform: none !important; }
+  .menu, .dialog, .toast { transition: opacity 150ms ease; @starting-style { transform: none; opacity: 0; } }
+  .chev, .meter > div { transition: none; }
+}
+
+/* Top navigation: Paperclip nav items (hover = soft fill, current = accent fill). No motion: used constantly. */
+@layer components {
+  .nav-link { @apply rounded-md px-2.5 py-1.5 font-medium; color: var(--ink2); }
+  .nav-link[aria-current=page] { background: var(--sunk); color: var(--ink); }
+  @media (hover: hover) and (pointer: fine) { .nav-link:hover { background: var(--hover); color: var(--ink); } }
+}
+
+/* Row actions (Rename, Delete) stay out of the way until the row is hovered or focused, on pointer devices only. */
+@media (hover: hover) and (pointer: fine) {
+  .row-actions > * { opacity: 0; transition: opacity 120ms ease, transform var(--press) var(--ease-out), background-color 150ms ease; }
+  tr:hover > .row-actions > *, tr:focus-within > .row-actions > *, .row-actions > *:focus-visible { opacity: 1; }
 }

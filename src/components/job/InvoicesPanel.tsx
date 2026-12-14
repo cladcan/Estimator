@@ -67,19 +67,19 @@ export default function InvoicesPanel({ jobId, costs, lines, editable }: { jobId
   return (
     <div className="card space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <button className="label" onClick={() => setOpen(!open)}>{open ? '▾' : '▸'} Invoices &amp; receipts ({rows?.length ?? '…'})</button>
-        {total > 0 && <span className="text-sm text-[var(--ink2)]">{money(total)} before tax</span>}
+        <button className="label" onClick={() => setOpen(!open)}><span className="chev" data-open={!!(open)} aria-hidden="true">▸</span> Invoices &amp; receipts ({rows?.length ?? '…'})</button>
+        {total > 0 && <span className="text-sm text-ink2">{money(total)} before tax</span>}
         {editable && <label className="btn cursor-pointer ml-auto">+ Add invoices<input type="file" multiple accept="image/*,application/pdf" className="hidden" onChange={e => { upload(e.target.files); e.target.value = ''; }} /></label>}
       </div>
-      {msg && <div className="text-sm text-[var(--warn)]">{msg}</div>}
+      {msg && <div className="text-sm text-warn">{msg}</div>}
       {open && rows && (rows.length ? (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-[var(--muted)]"><th className="py-1 pr-2">File</th><th className="pr-2">Date</th><th className="pr-2">Supplier</th><th className="pr-2">Invoice #</th><th className="pr-2">Amount</th><th className="pr-2">Cost entry</th><th /></tr></thead>
+            <thead><tr className="text-left text-muted"><th className="py-1 pr-2">File</th><th className="pr-2">Date</th><th className="pr-2">Supplier</th><th className="pr-2">Invoice #</th><th className="pr-2">Amount</th><th className="pr-2">Cost entry</th><th /></tr></thead>
             <tbody>
               {rows.map(a => (
-                <tr key={a.id} className="border-t border-[var(--line)] align-middle">
-                  <td className="py-1 pr-2"><button className="text-[var(--accent)] underline text-left" onClick={() => view(a)}>{a.mime === 'application/pdf' ? '📄' : '🖼️'} {a.name}</button> <span className="text-xs text-[var(--muted)]">{kb(a.size)}</span></td>
+                <tr key={a.id} className="border-t border-line align-middle">
+                  <td className="py-1 pr-2"><button className="text-accent underline text-left" onClick={() => view(a)}>{a.mime === 'application/pdf' ? '📄' : '🖼️'} {a.name}</button> <span className="text-xs text-muted">{kb(a.size)}</span></td>
                   <td className="pr-2"><input type="date" className="input w-36" disabled={!editable} value={a.date || ''} onChange={e => patch(a.id, { date: e.target.value || null })} /></td>
                   <td className="pr-2"><TextInput className="w-40" value={a.supplier} disabled={!editable} onChange={v => patch(a.id, { supplier: v || null })} /></td>
                   <td className="pr-2"><TextInput className="w-28" value={a.invoice_no} disabled={!editable} onChange={v => patch(a.id, { invoice_no: v || null })} /></td>
@@ -88,13 +88,13 @@ export default function InvoicesPanel({ jobId, costs, lines, editable }: { jobId
                     <option value="">— not linked —</option>
                     {sortedCosts.map(c => <option key={c.id} value={c.id}>{costLabel(c)}</option>)}
                   </select></td>
-                  <td className="text-right">{editable && <button className="btn-sm text-red-700" onClick={() => remove(a)}>Delete</button>}</td>
+                  <td className="text-right">{editable && <button className="btn-sm text-bad" onClick={() => remove(a)}>Delete</button>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      ) : <div className="text-sm text-[var(--muted)]">No invoices yet. Add photos or PDFs of invoices and receipts for this job.</div>)}
+      ) : <div className="text-sm text-muted">No invoices yet. Add photos or PDFs of invoices and receipts for this job.</div>)}
     </div>
   );
 }

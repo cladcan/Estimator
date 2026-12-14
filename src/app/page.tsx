@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { money, slug } from '@/lib/calc';
 import { LINE_TYPES, SCOPES, type Lead } from '@/lib/types';
@@ -49,18 +48,17 @@ export default function Home() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold mr-auto">CladCan Estimating Hub</h1>
-        <span className="text-sm text-green-700">{msg}</span>
+        <h1 className="text-2xl font-semibold mr-auto">Jobs</h1>
+        <span className="text-sm text-ok">{msg}</span>
         <button className="btn" onClick={async () => { setMsg('Exporting…'); try { await exportAll(); setMsg(''); } catch (e) { setMsg(String(e)); } }}>Export all data</button>
         {isOwner && <label className="btn cursor-pointer">Import data<input type="file" accept=".json" className="hidden" onChange={async e => {
           const f = e.target.files?.[0]; if (!f) return; if (!confirm(`Import ${f.name}? Records with the same id are replaced; nothing is deleted.`)) return;
           try { setMsg('Importing…'); setMsg(await importFile(f, setMsg)); load(); } catch (err) { setMsg('Import failed: ' + (err as Error).message); }
         }} /></label>}
-        <Link className="btn" href="/catalogue">Catalogue</Link>
         {canEdit && <button className="btn-primary" onClick={() => setShowNew(true)}>+ New estimate</button>}
       </div>
 
-      {rows && rows.length === 0 && isOwner && <div className="card bg-amber-50 text-sm">The database is empty. Use <b>Import data</b> to load an export from the old hub, or start a new estimate.</div>}
+      {rows && rows.length === 0 && isOwner && <div className="card bg-warn-soft text-sm">The database is empty. Use <b>Import data</b> to load an export from the old hub, or start a new estimate.</div>}
 
       <Snapshot s={snap} />
       <MoneySnapshot jobs={all} st={settings} />
@@ -69,18 +67,18 @@ export default function Home() {
         <h2 className="label mb-2">Project cost by category</h2>
         <div className="grid md:grid-cols-3 gap-x-6 gap-y-2">
           {LINE_TYPES.map(t => { const c = catMap.get(t); const b = Number(c?.budget || 0), a = Number(c?.actual || 0); const pct = b ? a / b * 100 : a ? 100 : 0; return (
-            <div key={t} className="text-sm"><div className="flex justify-between"><span>{t}</span><span className="text-gray-600">{money(a, 0)} of {money(b, 0)}</span></div>
-              <div className="h-2 bg-gray-200 rounded"><div className={`h-2 rounded ${pct > 100 ? 'bg-red-500' : pct >= 90 ? 'bg-amber-500' : 'bg-blue-600'}`} style={{ width: `${Math.min(100, pct)}%` }} /></div></div>); })}
+            <div key={t} className="text-sm"><div className="flex justify-between"><span>{t}</span><span className="text-ink2">{money(a, 0)} of {money(b, 0)}</span></div>
+              <div className="meter"><div className={`${pct > 100 ? 'bg-bad-bar' : pct >= 90 ? 'bg-warn-bar' : 'bg-info-bar'}`} style={{ width: `${Math.min(100, pct)}%` }} /></div></div>); })}
         </div>
       </div>
 
       <div className="card p-0 overflow-x-auto">
-        <div className="flex flex-wrap items-center gap-1 p-2 border-b">
-          {([['all', `All (${all.length})`], ['est', `Estimates (${snap.estCount})`], ['proj', `Projects (${snap.projCount})`]] as const).map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`btn ${tab === k ? 'bg-slate-900! text-white' : ''}`}>{l}</button>)}
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b">
+          <div className="seg-group" role="tablist" aria-label="Show">{([['all', 'All', all.length], ['est', 'Estimates', snap.estCount], ['proj', 'Projects', snap.projCount]] as const).map(([k, l, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`seg ${tab === k ? 'seg-on' : ''}`}>{l} <span className="text-muted tabular ml-0.5">{n}</span></button>)}</div>
           {canEdit && pickedRows.length > 0 && <>
-            <span className="ml-auto text-sm text-gray-600">{pickedRows.length} selected</span>
+            <span className="ml-auto text-sm text-ink2">{pickedRows.length} selected</span>
             <button className="btn" onClick={() => setPicked(new Set())}>Clear</button>
-            <button className="btn text-red-700!" onClick={() => setToDelete(pickedRows)}>Delete selected…</button>
+            <button className="btn text-bad!" onClick={() => setToDelete(pickedRows)}>Delete selected…</button>
           </>}
         </div>
         <table className="w-full">
@@ -90,20 +88,20 @@ export default function Home() {
           </tr></thead>
           <tbody>
             {shown.map(r => { const b = Number(r.budget), a = Number(r.actual), pct = b ? a / b * 100 : 0; return (
-              <tr key={r.id} tabIndex={0} className="border-b hover:bg-slate-50 cursor-pointer" onClick={() => router.push(`/jobs/${r.id}`)} onKeyDown={e => e.key === 'Enter' && router.push(`/jobs/${r.id}`)}>
+              <tr key={r.id} tabIndex={0} className="row-link border-b last:border-b-0 cursor-pointer" onClick={() => router.push(`/jobs/${r.id}`)} onKeyDown={e => e.key === 'Enter' && router.push(`/jobs/${r.id}`)}>
                 {canEdit && <td className="td" onClick={e => e.stopPropagation()}>{!r.started && <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />}</td>}
-                <td className="td py-2"><div className="font-medium">{r.name}</div><div className="text-xs text-gray-500">{[r.client, r.ref, r.estimate_no && `Wave #${r.estimate_no}`, SCOPES.find(s => s.id === r.scope)?.label].filter(Boolean).join(' · ')}</div></td>
-                <td className="td"><span className={`pill ${r.started ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>{r.started ? 'Project' : 'Estimate'}</span></td>
+                <td className="td py-2"><div className="font-medium">{r.name}</div><div className="text-xs text-muted">{[r.client, r.ref, r.estimate_no && `Wave #${r.estimate_no}`, SCOPES.find(s => s.id === r.scope)?.label].filter(Boolean).join(' · ')}</div></td>
+                <td className="td"><span className={`pill ${r.started ? 'tone-green' : 'tone-amber'}`}>{r.started ? 'Project' : 'Estimate'}</span></td>
                 <td className="td text-right">{money(r.started ? Number(r.contract_total) : Number(r.quoted), 0)}</td>
                 <td className="td text-right">{money(b, 0)}</td>
                 <td className="td text-right">{r.started ? money(a, 0) : '—'}</td>
-                <td className="td">{r.started && <div className="flex items-center gap-2"><div className="flex-1 h-2 bg-gray-200 rounded"><div className={`h-2 rounded ${pct > 100 ? 'bg-red-500' : pct >= 90 ? 'bg-amber-500' : 'bg-blue-600'}`} style={{ width: `${Math.min(100, pct)}%` }} /></div><span className="text-xs w-10 text-right">{pct.toFixed(0)}%</span></div>}</td>
-                <td className={`td text-right ${b - a < 0 ? 'text-red-600' : ''}`}>{r.started ? (b - a < 0 ? `${money(a - b, 0)} over` : money(b - a, 0)) : ''}</td>
-                {canEdit && <td className="td text-right whitespace-nowrap space-x-1" onClick={e => e.stopPropagation()}>
+                <td className="td">{r.started && <div className="flex items-center gap-2"><div className="flex-1 meter"><div className={`${pct > 100 ? 'bg-bad-bar' : pct >= 90 ? 'bg-warn-bar' : 'bg-info-bar'}`} style={{ width: `${Math.min(100, pct)}%` }} /></div><span className="text-xs w-10 text-right">{pct.toFixed(0)}%</span></div>}</td>
+                <td className={`td text-right ${b - a < 0 ? 'text-bad' : ''}`}>{r.started ? (b - a < 0 ? `${money(a - b, 0)} over` : money(b - a, 0)) : ''}</td>
+                {canEdit && <td className="td row-actions text-right whitespace-nowrap space-x-1" onClick={e => e.stopPropagation()}>
                   <button className="btn-sm" title={`Rename ${r.name}`} aria-label={`Rename ${r.name}`} onClick={() => setToRename(r)}>Rename</button>
-                  {!r.started && <button className="btn-sm text-red-700" title={`Delete ${r.name}`} aria-label={`Delete ${r.name}`} onClick={() => setToDelete([r])}>Delete</button>}</td>}
+                  {!r.started && <button className="btn-sm text-bad" title={`Delete ${r.name}`} aria-label={`Delete ${r.name}`} onClick={() => setToDelete([r])}>Delete</button>}</td>}
               </tr>); })}
-            {rows && !shown.length && <tr><td className="td p-6 text-gray-500" colSpan={9}>No jobs here yet.</td></tr>}
+            {rows && !shown.length && <tr><td className="td p-6 text-muted" colSpan={9}>No jobs here yet.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -169,9 +167,9 @@ function Snapshot({ s }: { s: Snap }) {
           <div className="grid grid-cols-2 gap-2">
             {g.tiles.map(t => (
               <div key={t.l} className="rounded-md p-3" style={{ background: 'var(--sunk)' }}>
-                <div className="text-xs text-gray-600">{t.l}</div>
-                <div className={`text-xl font-semibold ${t.tone === 'bad' ? 'text-red-700' : t.tone === 'ok' ? 'text-green-700' : ''}`}>{t.v}</div>
-                {t.sub && <div className="text-[11px] text-gray-500 leading-tight mt-0.5">{t.sub}</div>}
+                <div className="text-xs text-ink2">{t.l}</div>
+                <div className={`text-xl font-semibold ${t.tone === 'bad' ? 'text-bad' : t.tone === 'ok' ? 'text-ok' : ''}`}>{t.v}</div>
+                {t.sub && <div className="text-[11px] text-muted leading-tight mt-0.5">{t.sub}</div>}
               </div>))}
           </div>
         </div>))}
@@ -192,12 +190,12 @@ function RenameJob({ row, onClose, onDone }: { row: Row; onClose: () => void; on
     onDone(clean);
   };
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-start justify-center p-4 z-50" onClick={onClose}>
-      <form className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 space-y-3 mt-20" onClick={e => e.stopPropagation()} onSubmit={e => { e.preventDefault(); go(); }}>
+    <div className="dialog-backdrop fixed inset-0 flex items-start justify-center p-4 z-50" onClick={onClose}>
+      <form className="dialog w-full max-w-md p-5 space-y-3 mt-20" onClick={e => e.stopPropagation()} onSubmit={e => { e.preventDefault(); go(); }}>
         <h2 className="text-lg font-semibold">Rename {row.started ? 'project' : 'estimate'}</h2>
         <label className="text-sm block">Name<input className="input" autoFocus value={name} onChange={e => setName(e.target.value)} onFocus={e => e.target.select()} /></label>
-        {row.ref && <p className="text-xs text-gray-500">The number {row.ref} stays the same.{row.started ? ' No PIN is needed: only the name changes, not the budget.' : ''}</p>}
-        {err && <p className="text-sm text-red-600">{err}</p>}
+        {row.ref && <p className="text-xs text-muted">The number {row.ref} stays the same.{row.started ? ' No PIN is needed: only the name changes, not the budget.' : ''}</p>}
+        {err && <p className="text-sm text-bad">{err}</p>}
         <div className="flex justify-end gap-2"><button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn-primary" disabled={busy || !clean}>{busy ? 'Saving…' : 'Rename'}</button></div>
       </form>
@@ -214,14 +212,14 @@ function DeleteEstimates({ rows, onClose, onDone }: { rows: Row[]; onClose: () =
     onDone();
   };
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-start justify-center p-4 z-50" onClick={onClose}>
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-5 space-y-3 mt-20" onClick={e => e.stopPropagation()}>
-        <h2 className="text-lg font-semibold text-red-700">Delete {rows.length === 1 ? 'estimate' : `${rows.length} estimates`}</h2>
+    <div className="dialog-backdrop fixed inset-0 flex items-start justify-center p-4 z-50" onClick={onClose}>
+      <div className="dialog w-full max-w-md p-5 space-y-3 mt-20" onClick={e => e.stopPropagation()}>
+        <h2 className="text-lg font-semibold text-bad">Delete {rows.length === 1 ? 'estimate' : `${rows.length} estimates`}</h2>
         <ul className="text-sm list-disc pl-5 max-h-48 overflow-y-auto">{rows.map(r => <li key={r.id}>{r.name}{r.ref ? ` · ${r.ref}` : ''}</li>)}</ul>
-        <p className="text-sm text-gray-600">This removes {rows.length === 1 ? 'it' : 'them'} with all sections and lines. It can&apos;t be undone. Started projects can&apos;t be deleted here.</p>
-        {err && <p className="text-sm text-red-600">{err}</p>}
+        <p className="text-sm text-ink2">This removes {rows.length === 1 ? 'it' : 'them'} with all sections and lines. It can&apos;t be undone. Started projects can&apos;t be deleted here.</p>
+        {err && <p className="text-sm text-bad">{err}</p>}
         <div className="flex justify-end gap-2"><button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn-primary bg-red-700! hover:bg-red-800!" disabled={busy} onClick={go}>{busy ? 'Deleting…' : 'Delete permanently'}</button></div>
+          <button className="btn-primary btn-danger" disabled={busy} onClick={go}>{busy ? 'Deleting…' : 'Delete permanently'}</button></div>
       </div>
     </div>
   );
@@ -260,15 +258,15 @@ function NewEstimate({ onClose, onCreated }: { onClose: () => void; onCreated: (
     onCreated(id);
   };
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-start justify-center p-4 z-50 overflow-y-auto" onClick={onClose}>
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl p-5 space-y-3 mt-10" onClick={e => e.stopPropagation()}>
+    <div className="dialog-backdrop fixed inset-0 flex items-start justify-center p-4 z-50 overflow-y-auto" onClick={onClose}>
+      <div className="dialog w-full max-w-2xl p-5 space-y-3 mt-10" onClick={e => e.stopPropagation()}>
         <h2 className="text-lg font-semibold">New estimate</h2>
         <div className="flex gap-2"><input className="input" placeholder="Search monday leads by name, client or phase" value={q} onChange={e => setQ(e.target.value)} />
           <button className="btn" onClick={sync} disabled={syncing}>{syncing ? 'Refreshing…' : '↻ Refresh'}</button></div>
         <div className="max-h-48 overflow-y-auto border rounded divide-y">
-          {list.map(l => <button key={l.id} onClick={() => pick(l)} className={`block w-full text-left px-2 py-1 text-sm hover:bg-slate-50 ${lead?.id === l.id ? 'bg-blue-50' : ''}`}>
-            <span className="font-medium">{l.name}</span> <span className="text-gray-500">· {l.client} · {l.phase}</span></button>)}
-          {!list.length && <div className="p-2 text-sm text-gray-500">No leads loaded. Refresh to pull the monday Jobs board, or type the details below.</div>}
+          {list.map(l => <button key={l.id} onClick={() => pick(l)} className={`block w-full text-left px-2 py-1 text-sm hover:bg-hover ${lead?.id === l.id ? 'bg-accent-soft' : ''}`}>
+            <span className="font-medium">{l.name}</span> <span className="text-muted">· {l.client} · {l.phase}</span></button>)}
+          {!list.length && <div className="p-2 text-sm text-muted">No leads loaded. Refresh to pull the monday Jobs board, or type the details below.</div>}
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
           <label className="text-sm">Job name *<input className="input" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
@@ -276,7 +274,7 @@ function NewEstimate({ onClose, onCreated }: { onClose: () => void; onCreated: (
           <label className="text-sm">Wave estimate #<input className="input" value={f.estimate_no} onChange={e => setF({ ...f, estimate_no: e.target.value })} /></label>
           <label className="text-sm">Scope<select className="input" value={f.scope} onChange={e => setF({ ...f, scope: e.target.value })}>{SCOPES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
         </div>
-        {err && <p className="text-sm text-red-600">{err}</p>}
+        {err && <p className="text-sm text-bad">{err}</p>}
         <div className="flex justify-end gap-2"><button className="btn" onClick={onClose}>Cancel</button><button className="btn-primary" onClick={create}>Create estimate</button></div>
       </div>
     </div>
