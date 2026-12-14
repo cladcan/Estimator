@@ -28,9 +28,9 @@ export default function CataloguePage() {
   const list = items.filter(c => [c.name, c.brand, c.supplier, c.category].join(' ').toLowerCase().includes(q.toLowerCase()));
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      <section className="hero hero-slim"><div className="hero-head"><h1 className="hero-title">Catalogue</h1><p className="hero-sub">Products, price tiers, brands and suppliers</p></div></section>
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold mr-4">Catalogue</h1>
         {(['products', 'lists', 'log'] as const).map(t => <button key={t} className={`btn capitalize ${tab === t ? 'btn-current' : ''}`} onClick={() => setTab(t)}>{t === 'lists' ? 'Brands & suppliers' : t === 'log' ? 'Change log' : 'Products'}</button>)}
         {tab === 'products' && <><input className="input max-w-xs ml-auto" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} />
           {canEdit && <button className="btn-primary" onClick={async () => { const name = prompt('Product name'); if (!name) return; const id = newId('cat'); await supabase.from('catalog').insert({ id, name, tiers: [{ tier: 'Standard', price: 0 }] }); await load(); setOpen(id); }}>+ Product</button>}</>}

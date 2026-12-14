@@ -44,8 +44,9 @@ export default function LibraryPage() {
     await Promise.all(n.map((e, k) => supabase.from('library').update({ pos: k }).eq('id', e.id)));
   };
   return (
-    <div className="space-y-3 max-w-5xl">
-      <div className="flex items-center gap-2"><h1 className="text-xl font-semibold mr-auto">Section library</h1><span className="text-sm text-ok">{msg}</span>
+    <div className="space-y-4 max-w-5xl">
+      <section className="hero hero-slim"><div className="hero-head"><h1 className="hero-title">Section library</h1><p className="hero-sub">The sections and options you add to estimates</p></div></section>
+      <div className="flex items-center gap-2"><span className="mr-auto" /><span className="text-sm text-ok">{msg}</span>
         {canEdit && <button className="btn-primary" onClick={async () => {
           const name = prompt('Section button name'); if (!name) return; const id = slug(name) || newId('lib');
           const { error } = await supabase.from('library').insert({ id, name, pos: lib.length, items: [] }); if (error) return setMsg(error.message); await load(); setOpen(id);

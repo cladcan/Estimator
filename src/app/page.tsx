@@ -8,6 +8,8 @@ import { LINE_TYPES, SCOPES, type Lead } from '@/lib/types';
 import { useApp } from '@/components/AuthGate';
 import { exportAll, importFile } from '@/lib/transfer';
 import MoneySnapshot from '@/components/MoneySnapshot';
+import Kpi, { type Hue } from '@/components/Kpi';
+import { BadgeCheck, DollarSign, FilePlus2, FileText, Gauge, HardHat, PiggyBank, Receipt, TrendingUp, TriangleAlert, Trophy, Wallet, Plus, type LucideIcon } from 'lucide-react';
 
 type Row = { id: string; ref: string | null; name: string; client: string | null; estimate_no: string | null; scope: string; started: string | null; quoted: number; budget: number; actual: number; contract_total: number };
 type Cat = { type: string; budget: number; actual: number };
@@ -74,20 +76,23 @@ export default function Home() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-2xl font-semibold mr-auto">Jobs</h1>
+      <section className="hero space-y-4">
+      <div className="hero-head flex flex-wrap items-end gap-2 pt-2 pb-1">
+        <div className="mr-auto"><h1 className="hero-title">Jobs</h1>
+          <p className="hero-sub">{new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })}{rows ? ` · ${snap.projCount} project${snap.projCount === 1 ? '' : 's'} running · ${snap.estCount} estimate${snap.estCount === 1 ? '' : 's'} out` : ''}</p></div>
         <span className="text-sm text-ok">{msg}</span>
         <button className="btn" onClick={async () => { setMsg('Exporting…'); try { await exportAll(); setMsg(''); } catch (e) { setMsg(String(e)); } }}>Export all data</button>
         {isOwner && <label className="btn cursor-pointer">Import data<input type="file" accept=".json" className="hidden" onChange={async e => {
           const f = e.target.files?.[0]; if (!f) return; if (!confirm(`Import ${f.name}? Records with the same id are replaced; nothing is deleted.`)) return;
           try { setMsg('Importing…'); setMsg(await importFile(f, setMsg)); load(); } catch (err) { setMsg('Import failed: ' + (err as Error).message); }
         }} /></label>}
-        {canEdit && <button className="btn-primary" onClick={() => setShowNew(true)}>+ New estimate</button>}
+        {canEdit && <button className="btn-primary" onClick={() => setShowNew(true)}><Plus size={16} strokeWidth={2.4} aria-hidden="true" />New estimate</button>}
       </div>
 
       {rows && rows.length === 0 && isOwner && <div className="card bg-warn-soft text-sm">The database is empty. Use <b>Import data</b> to load an export from the old hub, or start a new estimate.</div>}
 
       <Snapshot s={snap} />
+      </section>
       <MoneySnapshot jobs={all} st={settings} />
 
       <div className="card">
@@ -171,24 +176,24 @@ function snapshot(all: Row[], dates: Map<string, { created: string | null; updat
 
 function Snapshot({ s }: { s: Snap }) {
   const month = new Date().toLocaleString('en-CA', { month: 'long' });
-  const groups: { title: string; tiles: { l: string; v: string; sub?: string; tone?: 'bad' | 'ok' }[] }[] = [
-    { title: 'Sales pipeline', tiles: [
-      { l: 'Estimates waiting', v: String(s.estCount), sub: s.staleCount ? `${s.staleCount} untouched for 30+ days` : 'all touched in the last 30 days', tone: s.staleCount ? 'bad' : undefined },
-      { l: 'Value of open quotes', v: money(s.quotedOpen, 0), sub: s.estCount ? `avg ${money(s.avgQuote, 0)} per estimate` : undefined },
-      { l: 'Win rate', v: pctStr(s.winRate), sub: `${s.projCount} won of ${s.estCount + s.projCount} jobs` },
-      { l: `New in ${month}`, v: String(s.newEst), sub: `${s.startedMonth} started · ${money(s.wonMonth, 0)} won` },
+  const groups: { title: string; hue: Hue; tiles: { l: string; v: string; sub?: string; tone?: 'bad' | 'ok'; i: LucideIcon }[] }[] = [
+    { title: 'Sales pipeline', hue: 'blue', tiles: [
+      { i: FileText, l: 'Estimates waiting', v: String(s.estCount), sub: s.staleCount ? `${s.staleCount} untouched for 30+ days` : 'all touched in the last 30 days', tone: s.staleCount ? 'bad' : undefined },
+      { i: DollarSign, l: 'Value of open quotes', v: money(s.quotedOpen, 0), sub: s.estCount ? `avg ${money(s.avgQuote, 0)} per estimate` : undefined },
+      { i: Trophy, l: 'Win rate', v: pctStr(s.winRate), sub: `${s.projCount} won of ${s.estCount + s.projCount} jobs` },
+      { i: FilePlus2, l: `New in ${month}`, v: String(s.newEst), sub: `${s.startedMonth} started · ${money(s.wonMonth, 0)} won` },
     ] },
-    { title: 'What we are achieving', tiles: [
-      { l: 'Projects running', v: String(s.projCount), sub: s.projCount ? `avg ${money(s.avgProject, 0)} contract` : undefined },
-      { l: 'Contract value (won)', v: money(s.contract, 0), sub: 'including issued client change orders' },
-      { l: 'Expected profit', v: money(s.profit, 0), sub: `${pctStr(s.marginPct)} margin on budget${s.unpriced ? ` · ${s.unpriced} project${s.unpriced > 1 ? 's' : ''} with no contract price left out` : ''}`, tone: s.profit < 0 ? 'bad' : 'ok' },
-      { l: 'Earned to date', v: money(s.earned, 0), sub: 'contract × % of budget spent' },
+    { title: 'What we are achieving', hue: 'green', tiles: [
+      { i: HardHat, l: 'Projects running', v: String(s.projCount), sub: s.projCount ? `avg ${money(s.avgProject, 0)} contract` : undefined },
+      { i: BadgeCheck, l: 'Contract value (won)', v: money(s.contract, 0), sub: 'including issued client change orders' },
+      { i: TrendingUp, l: 'Expected profit', v: money(s.profit, 0), sub: `${pctStr(s.marginPct)} margin on budget${s.unpriced ? ` · ${s.unpriced} project${s.unpriced > 1 ? 's' : ''} with no contract price left out` : ''}`, tone: s.profit < 0 ? 'bad' : 'ok' },
+      { i: Gauge, l: 'Earned to date', v: money(s.earned, 0), sub: 'contract × % of budget spent' },
     ] },
-    { title: 'What we are spending', tiles: [
-      { l: 'Project budget (cost)', v: money(s.budget, 0) },
-      { l: 'Actual cost to date', v: money(s.actual, 0), sub: `${pctStr(s.spentPct)} of budget` },
-      { l: 'Budget left', v: money(s.left, 0), tone: s.left < 0 ? 'bad' : undefined },
-      { l: 'Projects over budget', v: String(s.overCount), tone: s.overCount ? 'bad' : 'ok' },
+    { title: 'What we are spending', hue: 'amber', tiles: [
+      { i: Wallet, l: 'Project budget (cost)', v: money(s.budget, 0) },
+      { i: Receipt, l: 'Actual cost to date', v: money(s.actual, 0), sub: `${pctStr(s.spentPct)} of budget` },
+      { i: PiggyBank, l: 'Budget left', v: money(s.left, 0), tone: s.left < 0 ? 'bad' : undefined },
+      { i: TriangleAlert, l: 'Projects over budget', v: String(s.overCount), tone: s.overCount ? 'bad' : 'ok' },
     ] },
   ];
   return (
@@ -197,12 +202,7 @@ function Snapshot({ s }: { s: Snap }) {
         <div key={g.title} className="card space-y-2">
           <h2 className="label">{g.title}</h2>
           <div className="grid grid-cols-2 gap-2">
-            {g.tiles.map(t => (
-              <div key={t.l} className="rounded-md p-3" style={{ background: 'var(--sunk)' }}>
-                <div className="text-xs text-ink2">{t.l}</div>
-                <div className={`text-xl font-semibold ${t.tone === 'bad' ? 'text-bad' : t.tone === 'ok' ? 'text-ok' : ''}`}>{t.v}</div>
-                {t.sub && <div className="text-[11px] text-muted leading-tight mt-0.5">{t.sub}</div>}
-              </div>))}
+            {g.tiles.map(t => <Kpi key={t.l} icon={t.i} hue={g.hue} label={t.l} value={t.v} sub={t.sub} tone={t.tone} />)}
           </div>
         </div>))}
     </div>
