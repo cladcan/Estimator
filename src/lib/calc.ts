@@ -191,14 +191,16 @@ type PayLike = { amount: number | null; hst?: number | null; method: string; kin
 /**
  * Where a project stands with the client.
  * contract is the price before HST (contract + issued client change orders). cashAgreed is the part
- * of that price, before HST, the client agreed to pay in cash. HST applies to both parts alike.
+ * of that price, before HST, the client agreed to pay in cash. HST applies to both parts alike,
+ * unless cashNoHst is set: then the cash part is taken as agreed, with no HST added to it.
  * Holdback is held on the whole price with HST and comes back as payments of kind 'holdback'.
  */
-export function clientBalance(contract: number, cashAgreed: number | null | undefined, rate: number, holdbackPct: number | null | undefined, payments: PayLike[]) {
+export function clientBalance(contract: number, cashAgreed: number | null | undefined, rate: number, holdbackPct: number | null | undefined, payments: PayLike[], cashNoHst = false) {
   const pre = Math.max(0, z(contract));
-  const total = r2(pre * (1 + rate));
   const cashPre = Math.min(pre, Math.max(0, z(cashAgreed)));
-  const cashTotal = r2(cashPre * (1 + rate)), otherTotal = r2(total - cashTotal);
+  const cashTotal = r2(cashNoHst ? cashPre : cashPre * (1 + rate));
+  const otherTotal = r2((pre - cashPre) * (1 + rate));
+  const total = r2(cashTotal + otherTotal);
   const sum = (ps: PayLike[], f: (p: PayLike) => number) => r2(ps.reduce((a, p) => a + f(p), 0));
   const cash = payments.filter(p => p.method === 'cash'), other = payments.filter(p => p.method !== 'cash');
   const received = sum(payments, p => z(p.amount)), receivedCash = sum(cash, p => z(p.amount)), receivedOther = sum(other, p => z(p.amount));

@@ -132,3 +132,14 @@ test('change order cost and suggested price', async () => {
   assert.equal(s.suggested, 1613);
   assert.equal(s.lines, 3);
 });
+
+test('cash part agreed with no HST: only the rest carries HST', async () => {
+  const { clientBalance } = await import('../src/lib/calc');
+  const b = clientBalance(101000, 20000, 0.13, null, [{ amount: 20000, hst: 0, method: 'cash', kind: 'deposit' }], true);
+  assert.equal(b.cashTotal, 20000);
+  assert.equal(b.otherTotal, 91530);
+  assert.equal(b.total, 111530);
+  assert.equal(b.hstTotal, 10530);
+  assert.equal(b.cashLeft, 0);
+  assert.equal(b.owing, 91530);
+});
