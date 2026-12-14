@@ -115,6 +115,24 @@ test('CSV cells are quoted when needed', async () => {
   assert.equal(toCsv([['a', 'b,c', 'say "hi"', null, 5]]), 'a,"b,c","say ""hi""",,5');
 });
 
+test('change order cost and suggested price', async () => {
+  const { coSummary } = await import('../src/lib/calc');
+  const coSec = S({ id: 'cos', lib: 'install', name: 'Extra wall install', co_id: 'co1' });
+  const ls = [
+    L({ id: 'c1', section_id: 'cos', type: 'Labour', budget: 1000 }),
+    L({ id: 'c2', section_id: 'acm', co_id: 'co1', budget: 500 }),
+    L({ id: 'c3', section_id: 'acm', co_id: 'co1', budget: -200 }),
+    L({ id: 'c4', section_id: 'acm', co_id: 'co2', budget: 999 }),
+    L({ id: 'c5', section_id: 'acm', budget: 999 }),
+  ];
+  const s = coSummary('co1', [...sections, coSec], ls, new Map(), { pr: { m: 30, t: 0, c: 1 } }, st);
+  assert.equal(s.cost, 1300);
+  assert.equal(s.markupBase, 1000);
+  // 1300 + 30% of 1000 + 1% of 1300
+  assert.equal(s.suggested, 1613);
+  assert.equal(s.lines, 3);
+});
+
 test('cash part agreed with no HST: only the rest carries HST', async () => {
   const { clientBalance } = await import('../src/lib/calc');
   const b = clientBalance(101000, 20000, 0.13, null, [{ amount: 20000, hst: 0, method: 'cash', kind: 'deposit' }], true);

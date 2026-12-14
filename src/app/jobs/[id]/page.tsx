@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { coLabel, money, newId, r2, slug, taxRate } from '@/lib/calc';
+import { coLabel, coSummary, money, newId, r2, slug, taxRate } from '@/lib/calc';
 import { unitPrice, ROLE_ORDER } from '@/lib/catalog';
 import { INSTALL_KINDS, SCOPES, type CatalogItem, type LibItem, type LibraryEntry, type Line, type Section } from '@/lib/types';
 import { useApp } from '@/components/AuthGate';
@@ -11,6 +11,7 @@ import SectionCard from '@/components/job/SectionCard';
 import PricingPanel from '@/components/job/PricingPanel';
 import WavePanel from '@/components/job/WavePanel';
 import InvoicesPanel from '@/components/job/InvoicesPanel';
+import ChangeOrdersPanel from '@/components/job/ChangeOrdersPanel';
 import { ProjectRecordPanel, ClientPaymentsPanel, InstallersPanel } from '@/components/job/MoneyPanels';
 import { useMoney } from '@/hooks/useMoney';
 import CatalogPicker from '@/components/job/CatalogPicker';
@@ -66,9 +67,12 @@ export default function JobPage() {
     ids.splice(at, 0, ...newIds); return ids;
   };
   const sectionFlags = () => (started ? { proj_only: !openCO, co_id: openCO?.id || null } : {});
+  /** Lines added to a change order carry their qty × rate as the change order's budget. */
+  const coBudget = (qty: number | null | undefined, rate: number | null | undefined) => (started && openCO && (qty != null || rate != null)
+    ? { bud_qty: qty ?? null, bud_rate: rate ?? null, budget: qty != null && rate != null ? r2(qty * rate) : null } : {});
   const linesFrom = (sec: Section, items: LibItem[]): Line[] => items.map((it, i) => blankLine({
     job_id: job.id, section_id: sec.id, pos: i + 1, name: it.name, type: it.type || 'Material', role: it.role || null, est_rate: it.rate ?? null, est_qty: it.qty ?? null, unit: it.unit || null,
-    ...(started ? { proj_only: !openCO, co_id: openCO?.id || null, act_rate: it.rate ?? null } : {}),
+    ...(started ? { proj_only: !openCO, co_id: openCO?.id || null, act_rate: it.rate ?? null } : {}), ...coBudget(it.qty, it.rate),
   }));
   const addFromLibrary = async (e: LibraryEntry, presetId?: string) => {
     const preset = e.presets?.find(p => p.id === presetId);
@@ -108,7 +112,7 @@ export default function JobPage() {
       const sameSupplier = c.supplier ? d.lines.find(l => l.cat_id && l.cat_id !== c.id && all.find(x => x.id === l.cat_id)?.supplier === c.supplier) : null;
       items.push(sameSupplier ? { name: `Delivery · with ${sameSupplier.name}`, type: 'Delivery', unit: 'lot', est_qty: 1, est_rate: 0 } : { name: 'Shipping / Delivery', type: 'Delivery', unit: 'lot', est_qty: 1 });
     }
-    const lines = items.map((it, i) => blankLine({ job_id: job.id, section_id: sec.id, pos: i + 1, ...it, ...(started ? { proj_only: !openCO, co_id: openCO?.id || null } : {}) }));
+    const lines = items.map((it, i) => blankLine({ job_id: job.id, section_id: sec.id, pos: i + 1, ...it, ...(started ? { proj_only: !openCO, co_id: openCO?.id || null } : {}), ...coBudget(it.est_qty, it.est_rate) }));
     await api.insertSections([sec], lines, placeAfterSameKind(lib, [sec.id]));
   };
   const changeFinish = async (sec: Section, c: CatalogItem, tier: string, all: CatalogItem[]) => {
@@ -230,6 +234,7 @@ export default function JobPage() {
         </div>
       )}
 
+      {started && <ChangeOrdersPanel v={v} onNew={async () => { await api.openCO(); setViewMode('project'); }} onIssue={() => setModal('issue')} />}
       {started && <>
         <ProjectRecordPanel job={job} editable={editable} patchJob={api.patchJob} />
         <ClientPaymentsPanel job={job} contractTotal={calc.contractTotal} rate={rate} editable={editable} patchJob={api.patchJob} money={money$} />
@@ -248,7 +253,7 @@ export default function JobPage() {
 
       {picker && <CatalogPicker title={picker.kind === 'finish' ? 'Pick the new finish (any product, the tier is what counts)' : 'Add from catalogue'}
         onClose={() => setPicker(null)} onPick={(c, tier, all) => picker.kind === 'finish' ? changeFinish(picker.sec, c, tier, all) : addFromCatalog(c, tier, all)} />}
-      {modal && <Modal kind={modal} onClose={() => setModal(null)} job={job} quoted={calc.pr.Q} api={api} openCOId={openCO?.id} coName={openCO ? coLabel(d.cos, openCO.id) : ''} onDeleted={() => router.push('/')} />}
+      {modal && <Modal kind={modal} onClose={() => setModal(null)} job={job} quoted={calc.pr.Q} api={api} openCOId={openCO?.id} coName={openCO ? coLabel(d.cos, openCO.id) : ''} coNote={openCO?.note || ''} coSum={openCO ? coSummary(openCO.id, d.sections, d.lines, calc.act, job, st) : undefined} onDeleted={() => router.push('/')} />}
     </div>
   );
 }
@@ -271,9 +276,9 @@ function JobName({ name, editable, started, onRename }: { name: string; editable
   );
 }
 
-function Modal({ kind, onClose, job, quoted, api, openCOId, coName, onDeleted }: { kind: 'start' | 'reopen' | 'delete' | 'issue'; onClose: () => void; job: { name: string }; quoted: number; api: ReturnType<typeof useJob>['api']; openCOId?: string; coName: string; onDeleted: () => void }) {
+function Modal({ kind, onClose, job, quoted, api, openCOId, coName, coNote, coSum, onDeleted }: { kind: 'start' | 'reopen' | 'delete' | 'issue'; onClose: () => void; job: { name: string }; quoted: number; api: ReturnType<typeof useJob>['api']; openCOId?: string; coName: string; coNote?: string; coSum?: ReturnType<typeof coSummary>; onDeleted: () => void }) {
   const [pin, setPin] = useState(''); const [contract, setContract] = useState<number | null>(quoted); const [name, setName] = useState('');
-  const [coType, setCoType] = useState<'client' | 'internal'>('client'); const [price, setPrice] = useState<number | null>(null);
+  const [coType, setCoType] = useState<'client' | 'internal'>('client'); const [price, setPrice] = useState<number | null>(coSum ? coSum.suggested : null); const [note, setNote] = useState(coNote || '');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const go = async (fn: () => Promise<unknown>) => { setBusy(true); setErr(''); try { await fn(); onClose(); } catch (e) { setErr((e as Error).message); } setBusy(false); };
   return (
@@ -301,12 +306,14 @@ function Modal({ kind, onClose, job, quoted, api, openCOId, coName, onDeleted }:
         {kind === 'issue' && openCOId && <>
           <h2 className="text-lg font-semibold">Issue {coName}</h2>
           <p className="text-sm text-gray-600">Once issued it&apos;s locked; corrections go on a new change order.</p>
+          <label className="text-sm block">What changed<input className="input" value={note} placeholder="e.g. Add cladding on the rear wall" onChange={e => setNote(e.target.value)} /></label>
+          {coSum && <p className="text-sm text-gray-600">Cost of the {coSum.lines} line{coSum.lines === 1 ? '' : 's'} on it: <b>{money(coSum.cost)}</b>. Suggested price with the job&apos;s markup: <b>{money(coSum.suggested)}</b> (before tax).</p>}
           <div className="flex gap-4 text-sm">
             <label><input type="radio" checked={coType === 'client'} onChange={() => setCoType('client')} /> Client (adds a price to the contract)</label>
             <label><input type="radio" checked={coType === 'internal'} onChange={() => setCoType('internal')} /> Internal</label>
           </div>
-          {coType === 'client' && <label className="text-sm block">Price to client<NumInput value={price} onChange={setPrice} /></label>}
-          <button className="btn-primary w-full" disabled={busy || (coType === 'client' && price === null)} onClick={() => go(() => api.patchCO(openCOId, { issued: new Date().toISOString().slice(0, 10), type: coType, price: coType === 'client' ? price || 0 : 0 }))}>Issue</button>
+          {coType === 'client' && <label className="text-sm block">Price to client, before tax (negative for a credit)<NumInput value={price} onChange={setPrice} /></label>}
+          <button className="btn-primary w-full" disabled={busy || (coType === 'client' && price === null)} onClick={() => go(() => api.patchCO(openCOId, { issued: new Date().toISOString().slice(0, 10), type: coType, price: coType === 'client' ? price || 0 : 0, note: note.trim() || null }))}>Issue</button>
         </>}
         {err && <p className="text-sm text-red-600">{err}</p>}
         <button className="btn w-full" onClick={onClose}>Cancel</button>
