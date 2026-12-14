@@ -199,6 +199,7 @@ alter table costs add column if not exists tax_in boolean not null default false
 alter table costs add column if not exists tax numeric not null default 0;
 alter table costs add column if not exists method text;   -- how it was paid: cash, cheque, etransfer, card, account, other
 alter table jobs add column if not exists cash_agreed numeric;
+alter table jobs add column if not exists cash_no_hst boolean not null default false;  -- cash part agreed with no HST
 alter table jobs add column if not exists holdback_pct numeric;
 alter table jobs add column if not exists start_date date;      -- real start on site
 alter table jobs add column if not exists closed_date date;     -- closing / completion date
