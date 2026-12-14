@@ -29,6 +29,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-4 max-w-4xl">
+      <section className="hero hero-slim"><div className="hero-head"><h1 className="hero-title">Settings</h1><p className="hero-sub">Rates, defaults, Wave text and who has access</p></div></section>
       <section className="card space-y-3">
         <h2 className="font-semibold">Rates and defaults</h2>
         <div className="grid sm:grid-cols-3 gap-3">

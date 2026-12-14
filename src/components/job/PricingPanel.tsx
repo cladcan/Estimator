@@ -67,7 +67,7 @@ export default function PricingPanel({ v }: { v: JobView }) {
         {tile('Sales commission', p.C, <><NumInput className="w-28" disabled={locked} value={pr.c ?? null} onChange={c => setPr({ c })} />{modeBtns('cm', 'c', p.P, 'pct')}</>)}
         {tile('Discount', p.D, <><NumInput className="w-28" disabled={locked} value={pr.d ?? null} onChange={dd => setPr({ d: dd })} />{modeBtns('dm', 'd', p.S0, 'amt')}</>)}
       </div>
-      <div className="card py-3 px-5 flex flex-wrap items-baseline gap-x-6 gap-y-1">
+      <div className="price-strip flex flex-wrap items-baseline gap-x-6 gap-y-1">
         <span className="label">Total quoted price</span><span className="display text-[1.75rem] leading-none font-semibold tabular">{money(tx(p.S0))}</span>
         {p.D > 0 && <><span className="label">Price after discount</span><span className="display text-[1.75rem] leading-none font-semibold tabular">{money(tx(p.Q))}</span></>}
         <span className="text-sm text-ink2 sm:ml-auto">{p.area ? `Unit Price ${money(p.Q / p.area)}/SF` : 'N/A: enter the cladding area'}</span>

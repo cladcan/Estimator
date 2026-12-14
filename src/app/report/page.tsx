@@ -79,8 +79,9 @@ export default function Report() {
   const sub = 'th border-l border-line';
   return (
     <div className="space-y-4">
+      <section className="hero hero-slim"><div className="hero-head"><h1 className="hero-title">Project report</h1><p className="hero-sub">Every project with its key dates, supervisor and money</p></div></section>
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-2xl font-semibold mr-auto">Project report</h1>
+        <span className="mr-auto" />
         <div className="seg-group" role="tablist" aria-label="Show">{STATUS.map(s => <button key={s.id} role="tab" aria-selected={status === s.id} onClick={() => setStatus(s.id)} className={`seg ${status === s.id ? 'seg-on' : ''}`}>{s.label}</button>)}</div>
         <label className="text-sm text-ink2 flex items-center gap-2">Signed in<select className="input w-auto" value={year} onChange={e => setYear(e.target.value)}>
           <option value="all">Any year</option>{years.map(y => <option key={y} value={y}>{y}</option>)}<option value="none">No date yet</option></select></label>

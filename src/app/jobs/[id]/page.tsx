@@ -17,6 +17,8 @@ import { useMoney } from '@/hooks/useMoney';
 import CatalogPicker from '@/components/job/CatalogPicker';
 import AddSectionMenu from '@/components/job/AddSectionMenu';
 import Popover from '@/components/job/Popover';
+import Kpi, { type Hue } from '@/components/Kpi';
+import { PiggyBank, Receipt, TrendingUp, Wallet, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import TextInput from '@/components/TextInput';
 import NumInput from '@/components/NumInput';
@@ -165,13 +167,10 @@ export default function JobPage() {
   const stage = !started ? { t: 'Estimating', c: 'badge-blue' } : openCO ? { t: `${coName} open`, c: 'badge-violet' } : { t: 'Project', c: 'badge-green' };
   const startedBy = personName(job.started_by);
   const issued = d.cos.filter(c => c.issued);
-  const tile = (label: string, val: number, color: string, sub?: ReactNode, bar?: number) => (
-    <div key={label} className="tile flex flex-col">
-      <div className="tile-label">{label}</div>
-      <div className={`display text-[1.75rem] leading-tight font-semibold tabular-nums ${color}`}>{money(tx(val))}</div>
-      {bar !== undefined && <div className="meter mt-2"><div className={bar > 100 ? 'bg-bad-bar' : bar >= 90 ? 'bg-warn-bar' : 'bg-info-bar'} style={{ width: `${Math.min(bar, 100)}%` }} /></div>}
-      {sub && <div className="text-[13px] text-muted mt-1.5">{sub}</div>}
-    </div>
+  const tile = (label: string, val: number, color: string, sub?: ReactNode, bar?: number, icon: LucideIcon = Wallet, hue: Hue = 'blue') => (
+    <Kpi key={label} icon={icon} hue={hue} label={label} value={<span className={color}>{money(tx(val))}</span>} sub={sub}>
+      {bar !== undefined && <div className="meter mt-2.5"><div className={bar > 100 ? 'bg-bad-bar' : bar >= 90 ? 'bg-warn-bar' : 'bg-info-bar'} style={{ width: `${Math.min(bar, 100)}%` }} /></div>}
+    </Kpi>
   );
   const keyDate = (label: string, key: 'contract_signed' | 'start_date' | 'closed_date', hint?: string) => {
     const bad = key === 'closed_date' && job.closed_date && job.start_date && job.closed_date < job.start_date;
@@ -182,7 +181,9 @@ export default function JobPage() {
 
   return (
     <div className="space-y-4">
-      <Link href="/" className="text-accent text-sm hover:underline">← All jobs</Link>
+      <section className="hero hero-job space-y-4">
+      <div className="hero-head space-y-1 pt-1">
+      <Link href="/" className="hero-back text-sm">← All jobs</Link>
 
       {/* Title row: what the job is, where it stands, and whether it's saved */}
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
@@ -208,6 +209,7 @@ export default function JobPage() {
           </Popover>}
         </div>
       </div>
+      </div>
 
       {/* Job details */}
       <div className="card py-3! grid gap-x-5 gap-y-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,20rem)_minmax(0,12rem)_minmax(0,14rem)_1fr] items-end">
@@ -216,6 +218,7 @@ export default function JobPage() {
         <label className="field"><span>Scope</span><select className="input" disabled={!editable || started} title={started ? 'Scope is fixed once the project starts' : undefined} value={job.scope} onChange={e => api.patchJob({ scope: e.target.value })}>{SCOPES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
         {job.drive ? <a className="justify-self-end text-sm text-accent hover:underline pb-1.5" href={job.drive} target="_blank" rel="noreferrer">Drive folder ↗</a> : <span />}
       </div>
+      </section>
 
       {/* Stage: estimate / change order / project, and the actions that go with it */}
       <div className="card py-3! space-y-2">
@@ -254,11 +257,11 @@ export default function JobPage() {
       </div>
 
       {/* Money at a glance */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-        {tile(started ? 'Budget · fixed' : 'Budget · estimated', budgetNow, 'text-ink')}
-        {tile('Actual cost to date', calc.actual, 'text-ink', budgetNow ? `${usedPct.toFixed(0)}% of the budget used` : '', budgetNow ? usedPct : undefined)}
-        {tile('Budget left', budgetNow - calc.actual, budgetNow - calc.actual < 0 ? 'text-bad' : 'text-ok', calc.actual ? (usedPct > 100 ? 'Over budget' : 'Budget less actual') : 'No costs entered yet')}
-        {tile(started ? 'Margin on contract' : 'Margin on budget', marginBase - budgetNow, marginBase - budgetNow < 0 ? 'text-bad' : 'text-ok', marginBase ? `${((marginBase - budgetNow) / marginBase * 100).toFixed(0)}% margin${started ? ` · ${money(tx(marginBase - calc.actual))} on actual` : ''}` : '')}
+      <div className="kpi-grid grid grid-cols-2 xl:grid-cols-4 gap-3">
+        {tile(started ? 'Budget · fixed' : 'Budget · estimated', budgetNow, 'text-ink', undefined, undefined, Wallet, 'blue')}
+        {tile('Actual cost to date', calc.actual, 'text-ink', budgetNow ? `${usedPct.toFixed(0)}% of the budget used` : '', budgetNow ? usedPct : undefined, Receipt, 'violet')}
+        {tile('Budget left', budgetNow - calc.actual, budgetNow - calc.actual < 0 ? 'text-bad' : 'text-ok', calc.actual ? (usedPct > 100 ? 'Over budget' : 'Budget less actual') : 'No costs entered yet', undefined, PiggyBank, 'amber')}
+        {tile(started ? 'Margin on contract' : 'Margin on budget', marginBase - budgetNow, marginBase - budgetNow < 0 ? 'text-bad' : 'text-ok', marginBase ? `${((marginBase - budgetNow) / marginBase * 100).toFixed(0)}% margin${started ? ` · ${money(tx(marginBase - calc.actual))} on actual` : ''}` : '', undefined, TrendingUp, 'green')}
       </div>
 
       {/* Sections toolbar */}

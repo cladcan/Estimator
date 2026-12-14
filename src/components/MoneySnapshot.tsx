@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { clientBalance, money, r2, toCsv } from '@/lib/calc';
 import { PAY_KINDS, PAY_METHODS, COST_METHODS, type Installer, type InstallerPayment, type Payment, type Settings } from '@/lib/types';
+import Kpi from '@/components/Kpi';
+import { ArrowDownLeft, ArrowUpRight, CircleDollarSign, Lock } from 'lucide-react';
 
 type JobRow = { id: string; ref: string | null; name: string; client: string | null; started: string | null; contract_total: number };
 type JobMoney = { id: string; tax: number | null; cash_agreed: number | null; cash_no_hst?: boolean | null; holdback_pct: number | null; closed_date: string | null };
@@ -68,19 +70,17 @@ export default function MoneySnapshot({ jobs, st }: { jobs: JobRow[]; st: Settin
   if (ready === false) return null;
   const month = new Date().toLocaleString('en-CA', { month: 'long' });
   const tiles = [
-    { l: `Received in ${month}`, v: money(s.inMonth, 0), sub: `${s.inMonthCount} payment${s.inMonthCount === 1 ? '' : 's'} · ${money(s.inMonthCash, 0)} in cash` },
-    { l: 'Owing on projects', v: money(s.owing, 0), sub: `${s.jobsOwing} project${s.jobsOwing === 1 ? '' : 's'} with a balance · HST included` },
-    { l: 'Holdback held by clients', v: money(s.held, 0) },
-    { l: `Paid to installers in ${month}`, v: money(s.outMonth, 0), sub: `${money(s.outMonthCash, 0)} in cash · ${money(s.instLeft, 0)} still to pay on agreements` },
+    { i: ArrowDownLeft, l: `Received in ${month}`, v: money(s.inMonth, 0), sub: `${s.inMonthCount} payment${s.inMonthCount === 1 ? '' : 's'} · ${money(s.inMonthCash, 0)} in cash` },
+    { i: CircleDollarSign, l: 'Owing on projects', v: money(s.owing, 0), sub: `${s.jobsOwing} project${s.jobsOwing === 1 ? '' : 's'} with a balance · HST included` },
+    { i: Lock, l: 'Holdback held by clients', v: money(s.held, 0) },
+    { i: ArrowUpRight, l: `Paid to installers in ${month}`, v: money(s.outMonth, 0), sub: `${money(s.outMonthCash, 0)} in cash · ${money(s.instLeft, 0)} still to pay on agreements` },
   ];
   return (
     <div className="card space-y-2">
       <div className="flex flex-wrap items-center gap-2"><h2 className="label mr-auto">Money in and out</h2>{msg && <span className="text-sm text-muted">{msg}</span>}
         <button className="btn" disabled={!ready} onClick={exportCsv} title="Every client payment, installer payment and cost with a payment method, for Wave or the accountant">Export payments (CSV)</button></div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        {tiles.map(t => <div key={t.l} className="rounded-md p-3" style={{ background: 'var(--sunk)' }}>
-          <div className="text-xs text-ink2">{t.l}</div><div className="text-xl font-semibold">{ready ? t.v : '…'}</div>
-          {t.sub && ready && <div className="text-[11px] text-muted leading-tight mt-0.5">{t.sub}</div>}</div>)}
+        {tiles.map(t => <Kpi key={t.l} icon={t.i} hue="teal" label={t.l} value={ready ? t.v : '…'} sub={ready ? t.sub : undefined} />)}
       </div>
     </div>
   );
