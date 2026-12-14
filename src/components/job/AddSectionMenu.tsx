@@ -27,9 +27,9 @@ export default function AddSectionMenu({ library, onAdd, onNewOption, onCatalogu
       </button>
     )}>
       {close => <>
-        <div className="p-2 border-b border-[var(--line)]">
+        <div className="p-2 border-b border-line">
           <input className="input" autoFocus placeholder="Search sections…" value={q} onChange={e => { setQ(e.target.value); setOpenId(null); }} />
-          {target && <div className="text-xs text-[var(--muted)] mt-1.5 px-0.5">New sections go on <b className="text-[var(--ink2)]">{target}</b></div>}
+          {target && <div className="text-xs text-muted mt-1.5 px-0.5">New sections go on <b className="text-ink2">{target}</b></div>}
         </div>
         <div className="max-h-80 overflow-y-auto py-1">
           {list.map(e => {
@@ -37,12 +37,12 @@ export default function AddSectionMenu({ library, onAdd, onNewOption, onCatalogu
             const presets = (e.presets || []).filter(p => !term || e.name.toLowerCase().includes(term) || p.name.toLowerCase().includes(term));
             return (
               <div key={e.id}>
-                <button className={`menu-item flex items-center justify-between ${expanded ? 'bg-[var(--sunk)]' : ''}`} onClick={() => { setOpenId(expanded ? null : e.id); setOpt(''); }}>
+                <button className={`menu-item flex items-center justify-between ${expanded ? 'bg-sunk' : ''}`} onClick={() => { setOpenId(expanded ? null : e.id); setOpt(''); }}>
                   <span>{e.name}</span>
-                  <span className="text-xs text-[var(--muted)]">{(e.presets || []).length ? `${(e.presets || []).length + 1} options` : ''} {expanded ? '▴' : '▾'}</span>
+                  <span className="text-xs text-muted">{(e.presets || []).length ? `${(e.presets || []).length + 1} options` : ''} {expanded ? '▴' : '▾'}</span>
                 </button>
                 {expanded && <div className="pl-3 pb-1 border-l-2 border-[var(--accent)] ml-3 my-1">
-                  <button className="menu-item font-medium" onClick={() => { close(); onAdd(e); }}>Standard <span className="text-xs font-normal text-[var(--muted)]">· usual items</span></button>
+                  <button className="menu-item font-medium" onClick={() => { close(); onAdd(e); }}>Standard <span className="text-xs font-normal text-muted">· usual items</span></button>
                   {presets.map(p => <button key={p.id} className="menu-item" onClick={() => { close(); onAdd(e, p.id); }}>{p.name}</button>)}
                   {onNewOption && <form className="flex gap-1 px-2 pt-1" onSubmit={ev => { ev.preventDefault(); if (opt.trim()) { onNewOption(e, opt.trim()); setOpt(''); close(); } }}>
                     <input className="input text-xs" placeholder="Keep a new option, e.g. WPC - Fluted" value={opt} onChange={ev => setOpt(ev.target.value)} />
@@ -52,12 +52,12 @@ export default function AddSectionMenu({ library, onAdd, onNewOption, onCatalogu
               </div>
             );
           })}
-          {!list.length && <div className="px-3 py-2 text-sm text-[var(--muted)]">No section matches &quot;{q}&quot;.</div>}
+          {!list.length && <div className="px-3 py-2 text-sm text-muted">No section matches &quot;{q}&quot;.</div>}
         </div>
-        <div className="border-t border-[var(--line)] py-1">
+        <div className="border-t border-line py-1">
           <button className="menu-item" onClick={() => { close(); onCatalogue(); }}>From the catalogue…</button>
           <button className="menu-item" onClick={() => { close(); onBlank(); }}>Blank section</button>
-          <Link className="menu-item text-[var(--muted)]!" href="/library" onClick={close}>Arrange or remove section buttons ↗</Link>
+          <Link className="menu-item text-muted!" href="/library" onClick={close}>Arrange or remove section buttons ↗</Link>
         </div>
       </>}
     </Popover>

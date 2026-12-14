@@ -75,12 +75,12 @@ export default function MoneySnapshot({ jobs, st }: { jobs: JobRow[]; st: Settin
   ];
   return (
     <div className="card space-y-2">
-      <div className="flex flex-wrap items-center gap-2"><h2 className="label mr-auto">Money in and out</h2>{msg && <span className="text-sm text-[var(--muted)]">{msg}</span>}
+      <div className="flex flex-wrap items-center gap-2"><h2 className="label mr-auto">Money in and out</h2>{msg && <span className="text-sm text-muted">{msg}</span>}
         <button className="btn" disabled={!ready} onClick={exportCsv} title="Every client payment, installer payment and cost with a payment method, for Wave or the accountant">Export payments (CSV)</button></div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
         {tiles.map(t => <div key={t.l} className="rounded-md p-3" style={{ background: 'var(--sunk)' }}>
-          <div className="text-xs text-gray-600">{t.l}</div><div className="text-xl font-semibold">{ready ? t.v : '…'}</div>
-          {t.sub && ready && <div className="text-[11px] text-gray-500 leading-tight mt-0.5">{t.sub}</div>}</div>)}
+          <div className="text-xs text-ink2">{t.l}</div><div className="text-xl font-semibold">{ready ? t.v : '…'}</div>
+          {t.sub && ready && <div className="text-[11px] text-muted leading-tight mt-0.5">{t.sub}</div>}</div>)}
       </div>
     </div>
   );
