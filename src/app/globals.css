@@ -17,8 +17,22 @@ h1, h2, h3, .display { font-family: var(--display); }
   .btn-primary:hover:not(:disabled) { background: #1f3a58; }
   .chip { @apply inline-flex items-center rounded-full px-3.5 py-1.5 text-[15px] font-medium whitespace-nowrap; background: var(--field); border: 1px solid var(--line); color: var(--accent); }
   .chip:hover { background: #f4f7fb; }
-  .seg { @apply rounded-full px-4 py-1.5 text-sm font-medium disabled:opacity-60; color: var(--muted); }
-  .seg-on { background: var(--ink); color: white; }
+  .seg-group { @apply inline-flex items-center rounded-lg p-0.5; background: var(--sunk); border: 1px solid var(--line); }
+  .seg { @apply rounded-md px-3.5 py-1 text-sm font-medium whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed; color: var(--ink2); }
+  .seg:hover:not(:disabled):not(.seg-on) { color: var(--ink); }
+  .seg-sm { @apply px-2.5 py-0.5 text-[13px]; }
+  .seg-on { background: var(--field); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+  .btn-on { background: #e8eef7; border-color: #9fb5d3; color: var(--accent); }
+  .menu { @apply rounded-lg text-sm overflow-hidden; background: var(--field); border: 1px solid var(--line); box-shadow: 0 10px 30px -8px rgb(0 0 0 / 0.25); }
+  .menu-item { @apply block w-full text-left px-3 py-1.5; color: var(--ink); }
+  .menu-item:hover { background: var(--sunk); }
+  .badge { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap; border: 1px solid; }
+  .badge-blue { background: #e8eef7; color: #1c4f8f; border-color: #c3d3ea; }
+  .badge-green { background: #e7f3e8; color: #24672a; border-color: #bcdcbf; }
+  .badge-violet { background: #eeebfa; color: #4b3aa3; border-color: #d2cbf1; }
+  .field { @apply flex flex-col gap-1 min-w-0; }
+  .field > span { @apply text-xs font-medium; color: var(--muted); }
+  .tile-label { @apply text-xs font-medium mb-1; color: var(--muted); }
   .card { @apply rounded-lg p-4; background: var(--surface); border: 1px solid var(--line); }
   .tile { @apply rounded-lg p-4; background: var(--surface); border: 1px solid var(--line); }
   .th { @apply text-left px-1.5 py-1 whitespace-nowrap; font-family: var(--display); font-weight: 600; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }

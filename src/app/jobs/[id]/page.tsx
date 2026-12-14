@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { coLabel, coSummary, money, newId, r2, slug, taxRate } from '@/lib/calc';
@@ -15,7 +15,8 @@ import ChangeOrdersPanel from '@/components/job/ChangeOrdersPanel';
 import { ProjectRecordPanel, ClientPaymentsPanel, InstallersPanel } from '@/components/job/MoneyPanels';
 import { useMoney } from '@/hooks/useMoney';
 import CatalogPicker from '@/components/job/CatalogPicker';
-import LibraryMenu from '@/components/job/LibraryMenu';
+import AddSectionMenu from '@/components/job/AddSectionMenu';
+import Popover from '@/components/job/Popover';
 import Link from 'next/link';
 import TextInput from '@/components/TextInput';
 import NumInput from '@/components/NumInput';
@@ -153,86 +154,115 @@ export default function JobPage() {
     const j = await r.json().catch(() => ({})); flash(r.ok ? `monday updated: ${j.message || 'done'}` : `monday: ${j.error || r.statusText}`);
   };
 
-  const saveState = status.offline ? { t: 'NOT CONNECTED · read-only copy', c: 'text-amber-800 border-amber-600' }
-    : status.error ? { t: 'NOT SAVED · ' + status.error, c: 'text-red-700 border-red-600' }
-    : status.pending ? { t: 'Saving…', c: 'text-gray-600 border-gray-400' } : { t: 'Saved to the database', c: 'text-green-800 border-green-700' };
+  const saveState = status.offline ? { t: 'Offline · read-only copy', c: 'text-[var(--warn)]', dot: 'bg-[var(--warn)]' }
+    : status.error ? { t: 'Not saved · ' + status.error, c: 'text-[var(--bad)]', dot: 'bg-[var(--bad)]' }
+    : status.pending ? { t: 'Saving…', c: 'text-[var(--muted)]', dot: 'bg-[var(--muted)] animate-pulse' } : { t: 'All changes saved', c: 'text-[var(--muted)]', dot: 'bg-[var(--ok)]' };
   const scopeLabel = SCOPES.find(s => s.id === job.scope)?.label || '';
-  const usedPct = calc.budget ? calc.actual / calc.budget * 100 : 0;
   const budgetNow = started ? calc.budget : calc.pr.P;
   const marginBase = started ? calc.contractTotal : calc.pr.Q;
-  const tile = (label: string, val: number, color: string, sub?: string, extra = '') => (
-    <div key={label} className={`tile ${extra}`}><div className="label">{label}</div><div className={`text-2xl font-semibold ${color}`}>{money(tx(val))}</div>{sub && <div className="text-sm text-[var(--muted)]">{sub}</div>}</div>
+  const usedPct = budgetNow ? calc.actual / budgetNow * 100 : 0;
+  const coName = openCO ? coLabel(d.cos, openCO.id) : '';
+  const stage = !started ? { t: 'Estimating', c: 'badge-blue' } : openCO ? { t: `${coName} open`, c: 'badge-violet' } : { t: 'Project', c: 'badge-green' };
+  const startedBy = personName(job.started_by);
+  const issued = d.cos.filter(c => c.issued);
+  const tile = (label: string, val: number, color: string, sub?: ReactNode, bar?: number) => (
+    <div key={label} className="tile flex flex-col">
+      <div className="tile-label">{label}</div>
+      <div className={`display text-[1.75rem] leading-tight font-semibold tabular-nums ${color}`}>{money(tx(val))}</div>
+      {bar !== undefined && <div className="mt-2 h-1.5 rounded-full bg-[var(--sunk)] overflow-hidden"><div className={`h-full rounded-full ${bar > 100 ? 'bg-[var(--bad)]' : 'bg-[var(--warn)]'}`} style={{ width: `${Math.min(bar, 100)}%` }} /></div>}
+      {sub && <div className="text-[13px] text-[var(--muted)] mt-1.5">{sub}</div>}
+    </div>
   );
+  const toggleTax = () => { setTaxIn(!taxIn); try { localStorage.setItem(taxKey, !taxIn ? '1' : '0'); } catch {} };
 
   return (
     <div className="space-y-4">
-      <Link href="/" className="text-[var(--accent)] text-sm">← All jobs</Link>
-      {/* Header */}
-      <div className="flex flex-wrap items-start gap-3">
+      <Link href="/" className="text-[var(--accent)] text-sm hover:underline">← All jobs</Link>
+
+      {/* Title row: what the job is, where it stands, and whether it's saved */}
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
         <div className="mr-auto min-w-0">
-          <div className="label">Job checklist and cost tracker · {scopeLabel}</div>
-          <JobName name={job.name} editable={editable} started={started} onRename={name => api.patchJob({ name })} />
-          <div className="flex flex-wrap items-center gap-3 mt-1 text-sm">
-            <span className="px-2 py-0.5 bg-[var(--sunk)] rounded display font-semibold">{job.ref}</span>
-            <label className="flex items-center gap-2 text-[var(--ink2)]">Client<TextInput className="w-44" value={job.client} disabled={!editable} onChange={client => api.patchJob({ client })} /></label>
-            <label className="flex items-center gap-2 text-[var(--ink2)]">Wave estimate #<TextInput className="w-32" value={job.estimate_no} disabled={!editable} onChange={estimate_no => api.patchJob({ estimate_no: estimate_no || null })} /></label>
-            <label className="flex items-center gap-2 text-[var(--ink2)]">Scope<select className="input w-auto" disabled={!editable || started} value={job.scope} onChange={e => api.patchJob({ scope: e.target.value })}>{SCOPES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
-            {job.drive && <a className="text-[var(--accent)] underline" href={job.drive} target="_blank" rel="noreferrer">Drive ↗</a>}
-            {editable && !started && <button className="btn" onClick={() => setModal('delete')}>Delete job…</button>}
+          <div className="flex items-center gap-2 text-[13px] text-[var(--muted)]">
+            <span className="font-semibold text-[var(--ink2)] tabular-nums">{job.ref}</span><span>·</span><span>{scopeLabel}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 mt-0.5">
+            <JobName name={job.name} editable={editable} started={started} onRename={name => api.patchJob({ name })} />
+            <span className={`badge ${stage.c}`}>{stage.t}</span>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={`rounded-full border px-3 py-1 text-sm font-medium display ${saveState.c}`}>● {saveState.t}</span>
-          <button className="btn" onClick={() => { const anyOpen = true; setFoldCmd(c => ({ n: c.n + 1, fold: !c.fold && anyOpen })); }}>{foldCmd.fold ? 'Open all sections' : 'Close all sections'}</button>
-          <button className={`btn ${onlyLeft ? 'bg-[var(--sunk)]!' : ''}`} onClick={() => setOnlyLeft(!onlyLeft)}>{onlyLeft ? 'Show everything' : "Show only what's left"}</button>
-          <button className="btn" disabled={!editable || !ticked.length} onClick={() => { if (confirm(`Untick all ${ticked.length} ticked items?`)) ticked.forEach(l => api.patchLine(l.id, { done: false })); }}>Clear all ticks</button>
+        <div className="flex items-center gap-3 pt-1">
+          <span className={`inline-flex items-center gap-1.5 text-[13px] ${saveState.c}`} title={status.savedAt ? `Last saved ${status.savedAt.toLocaleTimeString('en-CA')}` : undefined}>
+            <span className={`h-2 w-2 rounded-full ${saveState.dot}`} />{saveState.t}
+          </span>
+          {editable && <Popover align="right" panelClass="w-52" button={({ toggle }) => <button className="btn px-2!" aria-label="More actions" title="More actions" onClick={toggle}>⋯</button>}>
+            {close => <div className="py-1">
+              {started && <button className="menu-item" onClick={() => { close(); setModal('reopen'); }}>Reopen the estimate…</button>}
+              {job.drive && <a className="menu-item" href={job.drive} target="_blank" rel="noreferrer" onClick={close}>Open the Drive folder ↗</a>}
+              {!started && <button className="menu-item text-[var(--bad)]!" onClick={() => { close(); setModal('delete'); }}>Delete this job…</button>}
+            </div>}
+          </Popover>}
         </div>
       </div>
 
-      {/* Stage switch + tiles */}
-      <div className="grid lg:grid-cols-[auto_1fr] gap-3 items-stretch">
-        <div className="space-y-2">
-          <div className="inline-flex rounded-full bg-[var(--sunk)] p-1">
-            <button onClick={() => setViewMode('estimation')} className={`seg ${mode === 'estimation' ? 'seg-on' : ''}`}>Estimation</button>
+      {/* Job details */}
+      <div className="card py-3! grid gap-x-5 gap-y-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,20rem)_minmax(0,12rem)_minmax(0,14rem)_1fr] items-end">
+        <label className="field"><span>Client</span><TextInput value={job.client} disabled={!editable} onChange={client => api.patchJob({ client })} /></label>
+        <label className="field"><span>Wave estimate #</span><TextInput value={job.estimate_no} disabled={!editable} onChange={estimate_no => api.patchJob({ estimate_no: estimate_no || null })} /></label>
+        <label className="field"><span>Scope</span><select className="input" disabled={!editable || started} title={started ? 'Scope is fixed once the project starts' : undefined} value={job.scope} onChange={e => api.patchJob({ scope: e.target.value })}>{SCOPES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
+        {job.drive ? <a className="justify-self-end text-sm text-[var(--accent)] hover:underline pb-1.5" href={job.drive} target="_blank" rel="noreferrer">Drive folder ↗</a> : <span />}
+      </div>
+
+      {/* Stage: estimate / change order / project, and the actions that go with it */}
+      <div className="card py-3! space-y-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="seg-group">
+            <button onClick={() => setViewMode('estimation')} className={`seg ${mode === 'estimation' ? 'seg-on' : ''}`}>Estimate</button>
             <button disabled={!started || !editable} title={started ? 'Price added or removed scope' : 'Start the project first'} onClick={async () => { if (!openCO) await api.openCO(); setViewMode('project'); }} className={`seg ${mode === 'project' && openCO ? 'seg-on' : ''}`}>Change order</button>
-            <button disabled={!started} onClick={() => setViewMode('project')} className={`seg ${mode === 'project' && !openCO ? 'seg-on' : ''}`}>Project</button>
+            <button disabled={!started} title={started ? undefined : 'Start the project first'} onClick={() => setViewMode('project')} className={`seg ${mode === 'project' && !openCO ? 'seg-on' : ''}`}>Project</button>
           </div>
-          <div className="flex items-center gap-2 text-sm text-[var(--ink2)]">
-            <span>{!started ? 'Estimating · budget is open' : openCO ? `${coLabel(d.cos, openCO.id)} open · new lines go on it` : 'Project · budget is fixed'}</span>
-            <button className="btn" onClick={() => { setTaxIn(!taxIn); try { localStorage.setItem(taxKey, !taxIn ? '1' : '0'); } catch {} }}>{taxIn ? `Tax in (${r2(rate * 100)}%)` : 'Before tax'}</button>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {editable && !started && <button className="btn border-green-700! text-green-800" onClick={() => setModal('start')}>Start the project…</button>}
-            {editable && started && <button className="btn" onClick={() => setModal('reopen')}>Reopen estimate…</button>}
+          <span className="text-sm text-[var(--ink2)]">{!started ? 'The budget is open while you estimate.' : openCO ? <>New lines go on <b>{coName}</b> until it&apos;s issued.</> : 'The budget is fixed.'}</span>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {started && <label className="flex items-center gap-2 text-sm text-[var(--ink2)]">Contract
+              <NumInput className={`w-32 text-right ${!Number(job.contract) ? 'border-[var(--bad)]!' : ''}`} value={job.contract} disabled={!editable} onChange={v => api.patchJob({ contract: v ?? 0 })} />
+            </label>}
+            <div className="seg-group" title="Show amounts before or after tax">
+              <button className={`seg seg-sm ${!taxIn ? 'seg-on' : ''}`} onClick={() => taxIn && toggleTax()}>Before tax</button>
+              <button className={`seg seg-sm ${taxIn ? 'seg-on' : ''}`} onClick={() => !taxIn && toggleTax()}>With tax {r2(rate * 100)}%</button>
+            </div>
+            {editable && !started && <button className="btn-primary bg-[var(--ok)]! hover:brightness-95" onClick={() => setModal('start')}>Start the project…</button>}
             {editable && openCO && <>
-              <button className="btn-primary" onClick={() => setModal('issue')}>Issue {coLabel(d.cos, openCO.id)}…</button>
-              <button className="btn text-red-700" onClick={() => confirm('Discard this open change order and everything on it?') && api.deleteCO(openCO.id)}>Discard</button>
+              <button className="btn text-[var(--bad)]" onClick={() => confirm(`Discard ${coName} and everything on it?`) && api.deleteCO(openCO.id)}>Discard</button>
+              <button className="btn-primary" onClick={() => setModal('issue')}>Issue {coName}…</button>
             </>}
           </div>
-          {started && <label className="flex items-center gap-2 text-sm text-[var(--ink2)]">Contract price<NumInput className="w-36" value={job.contract} disabled={!editable} onChange={v => api.patchJob({ contract: v ?? 0 })} />{!Number(job.contract) && <span className="text-[var(--bad)]">not set</span>}</label>}
-          {started && <div className="text-xs text-[var(--muted)]">Started {new Date(job.started!).toLocaleDateString('en-CA')} by {job.started_by}{d.cos.some(c => c.issued) ? ' · ' + d.cos.filter(c => c.issued).map(c => `${coLabel(d.cos, c.id)} ${c.type}${c.type === 'client' ? ' ' + money(Number(c.price)) : ''}`).join(' · ') : ''}</div>}
         </div>
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-          {tile(started ? 'Budget · fixed' : 'Budget (estimated) · open', budgetNow, 'text-[var(--accent)]', '', 'bg-[#eef2f8]!')}
-          {tile('Actual cost to date', calc.actual, 'text-[var(--warn)]', budgetNow ? `${(calc.actual / budgetNow * 100).toFixed(0)}% of the budget used` : '')}
-          {tile('Difference (budget less actual)', budgetNow - calc.actual, budgetNow - calc.actual < 0 ? 'text-[var(--bad)]' : 'text-[var(--ok)]', calc.actual ? (usedPct > 100 ? 'over budget' : '') : 'no costs entered yet', 'bg-[#eef5ee]!')}
-          {tile(started ? 'Contract · margin' : 'Margin on budget', marginBase - budgetNow, 'text-[var(--ok)]', marginBase ? `${((marginBase - budgetNow) / marginBase * 100).toFixed(0)}% margin${started ? ` · on actual ${money(tx(marginBase - calc.actual))}` : ''}` : '')}
-        </div>
+        {started && <div className="text-[13px] text-[var(--muted)]">
+          Started {new Date(job.started!).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}{startedBy ? ` by ${startedBy}` : ''}
+          {!Number(job.contract) && <span className="text-[var(--bad)]"> · contract price not set</span>}
+          {issued.length > 0 && ' · ' + issued.map(c => `${coLabel(d.cos, c.id)} ${c.type}${c.type === 'client' ? ' ' + money(Number(c.price)) : ''}`).join(' · ')}
+        </div>}
       </div>
 
-      {/* Add a section */}
-      {editable && (!started || mode === 'project') && (
-        <div className="rounded-lg border border-[var(--line)] bg-[var(--sunk)] p-4 space-y-2">
-          <div className="label">Add a section to this job{started ? (openCO ? ` · goes on ${coLabel(d.cos, openCO.id)}` : ' · not in budget') : ''}</div>
-          <div className="flex flex-wrap gap-2">
-            {visibleLib.map(e => <LibraryMenu key={e.id} e={e} onAdd={pid => addFromLibrary(e, pid)} onNewOption={canEditLib ? name => addNewOption(e, name) : undefined} />)}
-            <button className="chip" onClick={() => setPicker({ kind: 'add' })}>+ From catalogue</button>
-            <button className="chip border-dashed! text-[var(--ink2)]!" onClick={addBlank}>+ Blank section</button>
-            <Link className="chip border-dashed! text-[var(--muted)]!" href="/library">Arrange / remove</Link>
-          </div>
-          <div className="text-sm text-[var(--ink2)]">Click one to open its options, then pick the one to add to the job. &quot;Standard&quot; adds the section with its usual items. Type a new option at the bottom of a menu to keep it for next time.</div>
+      {/* Money at a glance */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        {tile(started ? 'Budget · fixed' : 'Budget · estimated', budgetNow, 'text-[var(--ink)]')}
+        {tile('Actual cost to date', calc.actual, 'text-[var(--ink)]', budgetNow ? `${usedPct.toFixed(0)}% of the budget used` : '', budgetNow ? usedPct : undefined)}
+        {tile('Budget left', budgetNow - calc.actual, budgetNow - calc.actual < 0 ? 'text-[var(--bad)]' : 'text-[var(--ok)]', calc.actual ? (usedPct > 100 ? 'Over budget' : 'Budget less actual') : 'No costs entered yet')}
+        {tile(started ? 'Margin on contract' : 'Margin on budget', marginBase - budgetNow, marginBase - budgetNow < 0 ? 'text-[var(--bad)]' : 'text-[var(--ok)]', marginBase ? `${((marginBase - budgetNow) / marginBase * 100).toFixed(0)}% margin${started ? ` · ${money(tx(marginBase - calc.actual))} on actual` : ''}` : '')}
+      </div>
+
+      {/* Sections toolbar */}
+      <div className="flex flex-wrap items-center gap-2 border-y border-[var(--line)] py-2.5">
+        {editable && (!started || mode === 'project') && <AddSectionMenu library={visibleLib} target={started ? (openCO ? coName : 'the project, outside the budget') : undefined}
+          onAdd={(e, pid) => addFromLibrary(e, pid)} onNewOption={canEditLib ? (e, name) => addNewOption(e, name) : undefined}
+          onCatalogue={() => setPicker({ kind: 'add' })} onBlank={addBlank} />}
+        {editable && started && mode === 'estimation' && <span className="text-sm text-[var(--muted)]">Switch to Project or Change order to add sections.</span>}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <button className="btn" onClick={() => setFoldCmd(c => ({ n: c.n + 1, fold: !c.fold }))}>{foldCmd.fold ? 'Expand all' : 'Collapse all'}</button>
+          <button className={`btn ${onlyLeft ? 'btn-on' : ''}`} aria-pressed={onlyLeft} onClick={() => setOnlyLeft(!onlyLeft)}>{onlyLeft ? '✓ ' : ''}Only what&apos;s left</button>
+          <button className="btn" disabled={!editable || !ticked.length} onClick={() => { if (confirm(`Untick all ${ticked.length} ticked items?`)) ticked.forEach(l => api.patchLine(l.id, { done: false })); }}>Clear ticks{ticked.length ? ` (${ticked.length})` : ''}</button>
         </div>
-      )}
+      </div>
 
       {started && <ChangeOrdersPanel v={v} onNew={async () => { await api.openCO(); setViewMode('project'); }} onIssue={() => setModal('issue')} />}
       {started && <>
@@ -246,7 +276,7 @@ export default function JobPage() {
 
       <div className="space-y-3">
         {sections.map((s, i) => <SectionCard key={s.id} v={v} sec={s} num={i + 1} />)}
-        {!sections.length && <div className="card text-[var(--muted)] text-sm">No sections yet. Add one from the box above.</div>}
+        {!sections.length && <div className="card text-[var(--muted)] text-sm">No sections yet. Use <b>+ Add section</b> above.</div>}
       </div>
 
       {toast && <div className="fixed bottom-2 right-2 text-sm bg-slate-900 text-white rounded px-3 py-2 shadow flex gap-3 z-50">{toast.msg}{toast.undo && <button className="underline" onClick={toast.undo}>Undo</button>}<button onClick={() => setToast(null)}>×</button></div>}
@@ -271,7 +301,7 @@ function JobName({ name, editable, started, onRename }: { name: string; editable
   return (
     <div className="flex flex-wrap items-center gap-3">
       <h1 className="display text-3xl font-semibold">{name}</h1>
-      {editable && <button className="btn-sm" title={started ? 'Rename this project (no PIN needed: the budget stays locked)' : 'Rename this estimate'} onClick={() => { setT(name); setEditing(true); }}>Rename</button>}
+      {editable && <button className="text-[13px] text-[var(--accent)] hover:underline" title={started ? 'Rename this project (no PIN needed: the budget stays locked)' : 'Rename this estimate'} onClick={() => { setT(name); setEditing(true); }}>Rename</button>}
     </div>
   );
 }
@@ -320,4 +350,11 @@ function Modal({ kind, onClose, job, quoted, api, openCOId, coName, coNote, coSu
       </div>
     </div>
   );
+}
+
+/** A readable name for whoever started the project: "jeff.h@cladcan.ca" → "Jeff H". Ids from the old hub have no name, so they're left out. */
+function personName(v: string | null): string | null {
+  if (!v || /^u_[A-Za-z0-9]+$/.test(v)) return null;
+  const local = v.includes('@') ? v.split('@')[0] : v;
+  return local.split(/[._-]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ') || null;
 }
