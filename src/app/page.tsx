@@ -4,58 +4,129 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { money, slug } from '@/lib/calc';
-import { LINE_TYPES, SCOPES, type Lead } from '@/lib/types';
+import { LINE_TYPES, PAY_KINDS, PAY_METHODS, SCOPES, type Installer, type InstallerPayment, type Job, type Lead, type Payment } from '@/lib/types';
 import { useApp } from '@/components/AuthGate';
 import { exportAll, importFile } from '@/lib/transfer';
-import MoneySnapshot from '@/components/MoneySnapshot';
+import { dayOf, inRange, isLimited, makeRange, matches, rangePhrase, type Range } from '@/lib/dashboard';
+import MoneySnapshot, { type MoneyData } from '@/components/MoneySnapshot';
+import DashFilter from '@/components/DashFilter';
+import ActivityLog, { type Entry } from '@/components/ActivityLog';
 import Kpi, { type Hue } from '@/components/Kpi';
 import { BadgeCheck, DollarSign, FilePlus2, FileText, Gauge, HardHat, PiggyBank, Receipt, TrendingUp, TriangleAlert, Trophy, Wallet, Plus, type LucideIcon } from 'lucide-react';
 
 type Row = { id: string; ref: string | null; name: string; client: string | null; estimate_no: string | null; scope: string; started: string | null; quoted: number; budget: number; actual: number; contract_total: number };
 type Cat = { type: string; budget: number; actual: number };
-
-type Dates = { created: string | null; updated: string | null; signed: string | null; start: string | null; end: string | null };
-type SortKey = 'stage' | 'name' | 'signed' | 'start' | 'end' | 'price';
+type JobInfo = Partial<Job> & { id: string };
+type SortKey = 'newest' | 'stage' | 'name' | 'signed' | 'start' | 'end' | 'price';
+type CostRec = { id: string; job_id: string; name: string | null; date: string | null; amount: number; type: string | null };
+type LineRec = { id: string; job_id: string; name: string | null; act_date: string | null; act_amount: number; type: string | null };
 
 const DAY = 86400000;
+const RANGE_KEY = 'home-range';
 /** "2026-03-04" → "Mar 4, 2026", read as a local date (no time-zone shift). */
 const fmtDate = (d: string | null | undefined) => { if (!d) return ''; const [y, m, day] = d.split('-').map(Number); return new Date(y, m - 1, day).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }); };
 const price = (r: Row) => Number(r.started ? r.contract_total : r.quoted) || 0;
 const pctStr = (v: number) => (Number.isFinite(v) ? `${v.toFixed(0)}%` : '–');
+const label = (list: { id: string; label: string }[], id: string | null | undefined) => list.find(x => x.id === id)?.label || id || '';
+
+/** Read a whole table past Supabase's 1000-row page. */
+async function fetchAll<T>(build: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<{ data: T[]; error: string | null }> {
+  const out: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await build(from, from + 999);
+    if (error) return { data: out, error: error.message };
+    out.push(...((data || []) as T[])); if (!data || data.length < 1000) return { data: out, error: null };
+  }
+}
 
 export default function Home() {
   const { can, isOwner, settings } = useApp(); const canEdit = can('jobs', 'edit');
   const router = useRouter();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [cats, setCats] = useState<Cat[]>([]);
-  const [dates, setDates] = useState<Map<string, Dates>>(new Map());
-  const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: 'stage', dir: 1 });
+  const [info, setInfo] = useState<Map<string, JobInfo>>(new Map());
+  const [money$, setMoney] = useState<MoneyData | null | false>(null);
+  const [costs, setCosts] = useState<Entry[]>([]);
+  const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: 'newest', dir: -1 });
   const [tab, setTab] = useState<'all' | 'est' | 'proj'>('all');
+  const [q, setQ] = useState('');
+  const [range, setRangeState] = useState<Range>(() => makeRange('all'));
   const [showNew, setShowNew] = useState(false);
   const [msg, setMsg] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [toDelete, setToDelete] = useState<Row[] | null>(null);
   const [toRename, setToRename] = useState<Row | null>(null);
 
+  // The range picked last time comes back; a preset is worked out again from today.
+  useEffect(() => {
+    try { const r = JSON.parse(localStorage.getItem(RANGE_KEY) || 'null') as Range | null; if (r?.preset) setRangeState(r.preset === 'custom' ? r : makeRange(r.preset)); } catch { /* ignore */ }
+  }, []);
+  const setRange = (r: Range) => { setRangeState(r); try { localStorage.setItem(RANGE_KEY, JSON.stringify(r)); } catch { /* ignore */ } };
+
   const load = async () => {
-    const [{ data: r, error }, { data: c }, jd] = await Promise.all([
-      supabase.from('job_totals').select('*'), supabase.from('category_totals').select('*'), supabase.from('jobs').select('id, created_at, updated_at, contract_signed, start_date, closed_date')]);
+    const [{ data: r, error }, { data: c }, j, p, ip, ins, co, li] = await Promise.all([
+      supabase.from('job_totals').select('*'), supabase.from('category_totals').select('*'),
+      fetchAll<JobInfo>((a, b) => supabase.from('jobs').select('*').range(a, b)),
+      fetchAll<Payment>((a, b) => supabase.from('payments').select('*').order('date').range(a, b)),
+      fetchAll<InstallerPayment>((a, b) => supabase.from('installer_payments').select('*').order('date').range(a, b)),
+      fetchAll<Installer>((a, b) => supabase.from('installers').select('*').range(a, b)),
+      fetchAll<CostRec>((a, b) => supabase.from('costs').select('id, job_id, name, date, amount, type').range(a, b)),
+      // Actuals typed straight on a line (no cost breakdown), e.g. imported jobs, dated by the line's actual date.
+      fetchAll<LineRec>((a, b) => supabase.from('lines').select('id, job_id, name, act_date, act_amount, type').eq('kind', 'item').neq('act_amount', 0).range(a, b)),
+    ]);
     if (error) setMsg(error.message);
-    // Before add-contract-dates.sql is run the date columns don't exist yet: fall back so the list still loads.
-    const d = jd.error ? (await supabase.from('jobs').select('id, created_at, updated_at')).data : jd.data;
     setRows(r || []); setCats(c || []);
-    setDates(new Map(((d || []) as Record<string, string | null>[]).map(x => [x.id as string, { created: x.created_at, updated: x.updated_at, signed: x.contract_signed ?? null, start: x.start_date ?? null, end: x.closed_date ?? null }])));
+    setInfo(new Map(j.data.map(x => [x.id, x])));
+    setMoney(p.error || ip.error || ins.error ? false : { pays: p.data, ips: ip.data, ins: ins.data });
+    setCosts([
+      ...co.data.map(x => ({ id: x.id, job_id: x.job_id, date: x.date, what: x.name || '', type: x.type || 'Other', amount: Number(x.amount) || 0 })),
+      ...li.data.map(x => ({ id: 'l-' + x.id, job_id: x.job_id, date: x.act_date, what: x.name || '', type: x.type || 'Other', amount: Number(x.act_amount) || 0 })),
+    ]);
   };
   useEffect(() => { load(); }, []);
 
   const all = useMemo(() => rows || [], [rows]);
-  const snap = useMemo(() => snapshot(all, dates), [all, dates]);
+  /** The day that makes a job new: contract signed, or the day it was added. Imported refs don't follow time order. */
+  const newDay = (r: Row) => info.get(r.id)?.contract_signed || dayOf(info.get(r.id)?.created_at) || '';
+  /** The list's order: a project by its contract signed date, an estimate by the day it was added. A project with no signed date has none. */
+  const sortDay = (r: Row) => (r.started ? info.get(r.id)?.contract_signed : dayOf(info.get(r.id)?.created_at)) || '';
+  /** Jobs matching the search: the dashboard and the list both follow it. */
+  const found = useMemo(() => all.filter(r => matches({ ...info.get(r.id), ...r }, q)), [all, info, q]);
+  const foundIds = useMemo(() => new Set(found.map(r => r.id)), [found]);
+  const started = useMemo(() => new Set(all.filter(r => r.started).map(r => r.id)), [all]);
+  const costsIn = useMemo(() => costs.filter(e => started.has(e.job_id) && foundIds.has(e.job_id)), [costs, started, foundIds]);
+  const costsR = useMemo(() => costsIn.filter(e => inRange(e.date, range)), [costsIn, range]);
+  const payEntries = (xs: (Payment | InstallerPayment)[], what: (x: Payment | InstallerPayment) => string): Entry[] =>
+    xs.filter(x => foundIds.has(x.job_id) && inRange(x.date, range)).map(x => ({ id: x.id, job_id: x.job_id, date: x.date, what: what(x), type: '', amount: Number(x.amount) || 0, method: label(PAY_METHODS, x.method) }));
+  const insName = useMemo(() => new Map((money$ ? money$.ins : []).map(i => [i.id, [i.name, i.company].filter(Boolean).join(', ')])), [money$]);
+  const paysR = money$ ? payEntries(money$.pays, x => [label(PAY_KINDS, (x as Payment).kind), x.ref].filter(Boolean).join(' · ')) : null;
+  const outsR = money$ ? payEntries(money$.ips, x => insName.get((x as InstallerPayment).installer_id) || 'Installer') : null;
+  /** With a date range, the list shows jobs signed or added in it, or with a cost or payment in it. */
+  const active = useMemo(() => {
+    if (!isLimited(range)) return null;
+    const s = new Set<string>();
+    for (const r of found) if (inRange(newDay(r), range)) s.add(r.id);
+    for (const e of costsR) s.add(e.job_id);
+    if (money$) for (const x of [...money$.pays, ...money$.ips]) if (inRange(x.date, range)) s.add(x.job_id);
+    return s;
+  }, [found, costsR, money$, range, info]); // eslint-disable-line react-hooks/exhaustive-deps
+  const listed = useMemo(() => active ? found.filter(r => active.has(r.id)) : found, [found, active]);
+
+  const snap = useMemo(() => snapshot(found, info, range, costsR), [found, info, range, costsR]);
+  const filtered = !!q.trim() || isLimited(range);
   const catMap = new Map(cats.map(c => [LINE_TYPES.includes(c.type as never) ? c.type : 'Other', c]));
+  const catR = useMemo(() => { const m = new Map<string, number>(); for (const e of costsR) { const t = LINE_TYPES.includes(e.type as never) ? e.type : 'Other'; m.set(t, (m.get(t) || 0) + e.amount); } return m; }, [costsR]);
+  const catTotal = [...catR.values()].reduce((a, b) => a + b, 0);
+
   const shown = useMemo(() => {
-    const dt = (r: Row, k: 'signed' | 'start' | 'end') => dates.get(r.id)?.[k] || null;
+    const dt = (r: Row, k: 'signed' | 'start' | 'end') => { const j = info.get(r.id); return (k === 'signed' ? j?.contract_signed : k === 'start' ? j?.start_date : j?.closed_date) || null; };
     const byStage = (a: Row, b: Row) => (a.started ? 0 : 1) - (b.started ? 0 : 1) || a.name.localeCompare(b.name);
     const cmp = (a: Row, b: Row): number => {
       const { k, dir } = sort;
+      if (k === 'newest') {   // jobs with no date go last either way
+        const x = sortDay(a), y = sortDay(b);
+        return (x ? 0 : 1) - (y ? 0 : 1) || dir * x.localeCompare(y) || a.name.localeCompare(b.name);
+      }
       if (k === 'stage') return byStage(a, b);
       if (k === 'name') return dir * a.name.localeCompare(b.name);
       if (k === 'price') return dir * (price(a) - price(b)) || byStage(a, b);
@@ -63,20 +134,24 @@ export default function Home() {
       if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1) || byStage(a, b);   // jobs with no date go last either way
       return dir * x.localeCompare(y) || byStage(a, b);
     };
-    return [...all].filter(r => tab === 'all' || (tab === 'proj') === !!r.started).sort(cmp);
-  }, [all, tab, sort, dates]);
+    return [...listed].filter(r => tab === 'all' || (tab === 'proj') === !!r.started).sort(cmp);
+  }, [listed, tab, sort, info]); // eslint-disable-line react-hooks/exhaustive-deps
+  const estN = listed.filter(r => !r.started).length, projN = listed.length - estN;
   const showDates = tab !== 'est';
   const sortBy = (k: SortKey) => setSort(s => s.k === k ? { k, dir: s.dir === 1 ? -1 : 1 } : { k, dir: k === 'name' ? 1 : -1 });
   const sortTh = (k: SortKey, label: string, cls = '') => (
     <th className={`th ${cls}`} aria-sort={sort.k === k ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
       <button className="uppercase tracking-[inherit] hover:text-ink" onClick={() => sortBy(k)} title={`Sort by ${label.toLowerCase()}`}>{label}{sort.k === k ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}</button></th>);
+  const sortVal = `${sort.k}:${sort.dir}`;
+  const SORTS: [string, string][] = [['newest:-1', 'Newest first'], ['newest:1', 'Oldest first'], ['name:1', 'Name A–Z'], ['price:-1', 'Price, high to low'], ['stage:1', 'Projects, then estimates']];
   const pickable = shown.filter(r => !r.started);
   const pickedRows = all.filter(r => picked.has(r.id) && !r.started);
   const toggle = (id: string) => setPicked(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const jobLite = useMemo(() => new Map(all.map(r => [r.id, { id: r.id, name: info.get(r.id)?.site_address || r.name, ref: r.ref }])), [all, info]);
 
   return (
     <div className="space-y-4">
-      <section className="hero space-y-4">
+      <section className="hero hero-home space-y-4">
       <div className="hero-head flex flex-wrap items-end gap-2 pt-2 pb-1">
         <div className="mr-auto"><h1 className="hero-title">Jobs</h1>
           <p className="hero-sub">{new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })}{rows ? ` · ${snap.projCount} project${snap.projCount === 1 ? '' : 's'} running · ${snap.estCount} estimate${snap.estCount === 1 ? '' : 's'} out` : ''}</p></div>
@@ -89,25 +164,34 @@ export default function Home() {
         {canEdit && <button className="btn-primary" onClick={() => setShowNew(true)}><Plus size={16} strokeWidth={2.4} aria-hidden="true" />New estimate</button>}
       </div>
 
+      <DashFilter q={q} setQ={setQ} range={range} setRange={setRange} found={found.length} total={all.length} />
+
       {rows && rows.length === 0 && isOwner && <div className="card bg-warn-soft text-sm">The database is empty. Use <b>Import data</b> to load an export from the old hub, or start a new estimate.</div>}
 
-      <Snapshot s={snap} />
+      <Snapshot s={snap} range={range} />
       </section>
-      <MoneySnapshot jobs={all} st={settings} />
+      <MoneySnapshot jobs={found} jobInfo={info as Map<string, Job>} data={money$} range={range} st={settings} />
 
       <div className="card">
-        <h2 className="label mb-2">Project cost by category</h2>
+        <h2 className="label mb-2">{filtered ? `Project cost by category ${rangePhrase(range)}` : 'Project cost by category'}</h2>
         <div className="grid md:grid-cols-3 gap-x-6 gap-y-2">
-          {LINE_TYPES.map(t => { const c = catMap.get(t); const b = Number(c?.budget || 0), a = Number(c?.actual || 0); const pct = b ? a / b * 100 : a ? 100 : 0; return (
+          {filtered ? LINE_TYPES.map(t => { const a = catR.get(t) || 0; const pct = catTotal ? a / catTotal * 100 : 0; return (
+            <div key={t} className="text-sm"><div className="flex justify-between"><span>{t}</span><span className="text-ink2">{money(a, 0)} · {pct.toFixed(0)}% of cost</span></div>
+              <div className="meter"><div className="bg-info-bar" style={{ width: `${pct}%` }} /></div></div>); })
+          : LINE_TYPES.map(t => { const c = catMap.get(t); const b = Number(c?.budget || 0), a = Number(c?.actual || 0); const pct = b ? a / b * 100 : a ? 100 : 0; return (
             <div key={t} className="text-sm"><div className="flex justify-between"><span>{t}</span><span className="text-ink2">{money(a, 0)} of {money(b, 0)}</span></div>
               <div className="meter"><div className={`${pct > 100 ? 'bg-bad-bar' : pct >= 90 ? 'bg-warn-bar' : 'bg-info-bar'}`} style={{ width: `${Math.min(100, pct)}%` }} /></div></div>); })}
         </div>
       </div>
 
+      {filtered && <ActivityLog costs={costsR} pays={paysR} outs={outsR} jobs={jobLite} range={range} undated={isLimited(range) ? costsIn.filter(e => !e.date).length : 0} />}
+
       <div className="card p-0 overflow-x-auto">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b">
-          <div className="seg-group" role="tablist" aria-label="Show">{([['all', 'All', all.length], ['est', 'Estimates', snap.estCount], ['proj', 'Projects', snap.projCount]] as const).map(([k, l, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`seg ${tab === k ? 'seg-on' : ''}`}>{l} <span className="text-muted tabular ml-0.5">{n}</span></button>)}</div>
-          {sort.k !== 'stage' && <button className="btn-sm" onClick={() => setSort({ k: 'stage', dir: 1 })}>Reset sort</button>}
+          <div className="seg-group" role="tablist" aria-label="Show">{([['all', 'All', listed.length], ['est', 'Estimates', estN], ['proj', 'Projects', projN]] as const).map(([k, l, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`seg ${tab === k ? 'seg-on' : ''}`}>{l} <span className="text-muted tabular ml-0.5">{n}</span></button>)}</div>
+          <label className="text-sm text-ink2 flex items-center gap-1.5">Sort<select className="input w-auto py-1" value={SORTS.some(s => s[0] === sortVal) ? sortVal : ''} onChange={e => { const [k, d] = e.target.value.split(':'); setSort({ k: k as SortKey, dir: Number(d) as 1 | -1 }); }}>
+            {!SORTS.some(s => s[0] === sortVal) && <option value="">By column</option>}{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          {active && <span className="text-xs text-muted">Jobs signed or added {rangePhrase(range)}, or with a cost or payment in it</span>}
           <Link href="/report" className="btn-sm ml-auto">Project report →</Link>
           {canEdit && pickedRows.length > 0 && <>
             <span className="text-sm text-ink2">{pickedRows.length} selected</span>
@@ -123,12 +207,12 @@ export default function Home() {
             {sortTh('price', 'Price', 'text-right')}<th className="th text-right">Budget</th><th className="th text-right">Actual</th><th className="th w-40">Spent</th><th className="th text-right">Left</th>{canEdit && <th className="th w-32" />}
           </tr></thead>
           <tbody>
-            {shown.map(r => { const b = Number(r.budget), a = Number(r.actual), pct = b ? a / b * 100 : 0; return (
+            {shown.map(r => { const b = Number(r.budget), a = Number(r.actual), pct = b ? a / b * 100 : 0; const j = info.get(r.id); return (
               <tr key={r.id} tabIndex={0} className="row-link border-b last:border-b-0 cursor-pointer" onClick={() => router.push(`/jobs/${r.id}`)} onKeyDown={e => e.key === 'Enter' && router.push(`/jobs/${r.id}`)}>
                 {canEdit && <td className="td" onClick={e => e.stopPropagation()}>{!r.started && <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />}</td>}
-                <td className="td py-2"><div className="font-medium">{r.name}</div><div className="text-xs text-muted">{[r.client, r.ref, r.estimate_no && `Wave #${r.estimate_no}`, SCOPES.find(s => s.id === r.scope)?.label].filter(Boolean).join(' · ')}</div></td>
+                <td className="td py-2"><div className="font-medium">{r.name}</div><div className="text-xs text-muted">{[j?.site_address && !r.name.toLowerCase().includes(j.site_address.toLowerCase()) && j.site_address, r.client, r.ref, r.estimate_no && `Wave #${r.estimate_no}`, j?.site_supervisor && `Sup. ${j.site_supervisor}`, !r.started && j?.created_at && `added ${fmtDate(dayOf(j.created_at))}`].filter(Boolean).join(' · ')}</div></td>
                 <td className="td"><span className={`pill ${r.started ? 'tone-green' : 'tone-amber'}`}>{r.started ? 'Project' : 'Estimate'}</span></td>
-                {showDates && (['signed', 'start', 'end'] as const).map(k => <td key={k} className="td whitespace-nowrap text-sm tabular-nums">{r.started ? (fmtDate(dates.get(r.id)?.[k]) || <span className="text-muted">—</span>) : ''}</td>)}
+                {showDates && ([j?.contract_signed, j?.start_date, j?.closed_date]).map((d, i) => <td key={i} className="td whitespace-nowrap text-sm tabular-nums">{r.started ? (fmtDate(d) || <span className="text-muted">—</span>) : ''}</td>)}
                 <td className="td text-right">{money(price(r), 0)}</td>
                 <td className="td text-right">{money(b, 0)}</td>
                 <td className="td text-right">{r.started ? money(a, 0) : '—'}</td>
@@ -138,7 +222,7 @@ export default function Home() {
                   <button className="btn-sm" title={`Rename ${r.name}`} aria-label={`Rename ${r.name}`} onClick={() => setToRename(r)}>Rename</button>
                   {!r.started && <button className="btn-sm text-bad" title={`Delete ${r.name}`} aria-label={`Delete ${r.name}`} onClick={() => setToDelete([r])}>Delete</button>}</td>}
               </tr>); })}
-            {rows && !shown.length && <tr><td className="td p-6 text-muted" colSpan={showDates ? 12 : 9}>No jobs here yet.</td></tr>}
+            {rows && !shown.length && <tr><td className="td p-6 text-muted" colSpan={showDates ? 12 : 9}>{filtered ? 'No jobs match the search and dates.' : 'No jobs here yet.'}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -150,48 +234,59 @@ export default function Home() {
 }
 
 type Snap = ReturnType<typeof snapshot>;
-function snapshot(all: Row[], dates: Map<string, { created: string | null; updated: string | null }>) {
-  const now = Date.now(); const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+/**
+ * The dashboard figures for the jobs found by the search. Figures that are a state (estimates waiting,
+ * projects running, budget left) are as of today; figures that happen on a day follow the range:
+ * contracts won by contract signed date (or the day the project was started), new jobs by the day
+ * they were added, and costs by each cost's date.
+ */
+function snapshot(all: Row[], info: Map<string, JobInfo>, range: Range, costsR: Entry[]) {
+  const now = Date.now();
   const est = all.filter(r => !r.started), proj = all.filter(r => r.started);
   const sum = (rs: Row[], f: (r: Row) => number) => rs.reduce((a, r) => a + (Number(f(r)) || 0), 0);
   const contract = sum(proj, r => r.contract_total), budget = sum(proj, r => r.budget), actual = sum(proj, r => r.actual);
-  // Profit only counts projects that have a contract price; a $0 contract would show its whole budget as a loss.
-  const priced = proj.filter(r => Number(r.contract_total) > 0), unpriced = proj.length - priced.length;
-  const pContract = sum(priced, r => r.contract_total), pBudget = sum(priced, r => r.budget);
   const quotedOpen = sum(est, r => r.quoted);
-  const stale = est.filter(r => { const u = dates.get(r.id)?.updated; return u ? now - +new Date(u) > 30 * DAY : false; });
+  const stale = est.filter(r => { const u = info.get(r.id)?.updated_at; return u ? now - +new Date(u) > 30 * DAY : false; });
   const over = proj.filter(r => Number(r.budget) > 0 && Number(r.actual) > Number(r.budget));
-  const inMonth = (d: string | null | undefined) => !!d && +new Date(d) >= +monthStart;
   const earned = sum(proj, r => { const b = Number(r.budget); return b > 0 ? Number(r.contract_total) * Math.min(1, Number(r.actual) / b) : 0; });
+  // Won in the range: by contract signed date, or the day it was started in the app when that's missing.
+  const won = proj.filter(r => inRange(info.get(r.id)?.contract_signed || dayOf(r.started), range));
+  const wonValue = sum(won, r => r.contract_total);
+  // Profit only counts projects that have a contract price; a $0 contract would show its whole budget as a loss.
+  const priced = won.filter(r => Number(r.contract_total) > 0), unpriced = won.length - priced.length;
+  const pContract = sum(priced, r => r.contract_total), pBudget = sum(priced, r => r.budget);
+  const added = all.filter(r => inRange(dayOf(info.get(r.id)?.created_at), range));
+  const addedWon = added.filter(r => r.started).length;
+  const costR = costsR.reduce((a, e) => a + e.amount, 0);
   return {
     estCount: est.length, projCount: proj.length, quotedOpen, avgQuote: est.length ? quotedOpen / est.length : 0, staleCount: stale.length,
-    winRate: all.length ? proj.length / all.length * 100 : NaN,
+    added: added.length, addedQuoted: sum(added, r => r.quoted), addedWon, winRate: added.length ? addedWon / added.length * 100 : NaN,
     contract, budget, actual, left: budget - actual, spentPct: budget ? actual / budget * 100 : NaN,
-    profit: pContract - pBudget, marginPct: pContract ? (pContract - pBudget) / pContract * 100 : NaN, unpriced, avgProject: proj.length ? contract / proj.length : 0,
-    earned, overCount: over.length,
-    newEst: all.filter(r => inMonth(dates.get(r.id)?.created)).length, startedMonth: proj.filter(r => inMonth(r.started)).length,
-    wonMonth: sum(proj.filter(r => inMonth(r.started)), r => r.contract_total),
+    wonCount: won.length, wonValue, profit: pContract - pBudget, marginPct: pContract ? (pContract - pBudget) / pContract * 100 : NaN, unpriced,
+    earned, overCount: over.length, costR, costCount: costsR.length, limited: isLimited(range),
   };
 }
 
-function Snapshot({ s }: { s: Snap }) {
-  const month = new Date().toLocaleString('en-CA', { month: 'long' });
+function Snapshot({ s, range }: { s: Snap; range: Range }) {
+  const when = rangePhrase(range);
   const groups: { title: string; hue: Hue; tiles: { l: string; v: string; sub?: string; tone?: 'bad' | 'ok'; i: LucideIcon }[] }[] = [
     { title: 'Sales pipeline', hue: 'blue', tiles: [
       { i: FileText, l: 'Estimates waiting', v: String(s.estCount), sub: s.staleCount ? `${s.staleCount} untouched for 30+ days` : 'all touched in the last 30 days', tone: s.staleCount ? 'bad' : undefined },
       { i: DollarSign, l: 'Value of open quotes', v: money(s.quotedOpen, 0), sub: s.estCount ? `avg ${money(s.avgQuote, 0)} per estimate` : undefined },
-      { i: Trophy, l: 'Win rate', v: pctStr(s.winRate), sub: `${s.projCount} won of ${s.estCount + s.projCount} jobs` },
-      { i: FilePlus2, l: `New in ${month}`, v: String(s.newEst), sub: `${s.startedMonth} started · ${money(s.wonMonth, 0)} won` },
+      { i: FilePlus2, l: s.limited ? `Jobs added ${when}` : 'Jobs added', v: String(s.added), sub: `${money(s.addedQuoted, 0)} quoted · ${s.addedWon} won` },
+      { i: Trophy, l: 'Win rate', v: pctStr(s.winRate), sub: `${s.addedWon} won of ${s.added} job${s.added === 1 ? '' : 's'} added${s.limited ? ` ${when}` : ''}` },
     ] },
     { title: 'What we are achieving', hue: 'green', tiles: [
-      { i: HardHat, l: 'Projects running', v: String(s.projCount), sub: s.projCount ? `avg ${money(s.avgProject, 0)} contract` : undefined },
-      { i: BadgeCheck, l: 'Contract value (won)', v: money(s.contract, 0), sub: 'including issued client change orders' },
-      { i: TrendingUp, l: 'Expected profit', v: money(s.profit, 0), sub: `${pctStr(s.marginPct)} margin on budget${s.unpriced ? ` · ${s.unpriced} project${s.unpriced > 1 ? 's' : ''} with no contract price left out` : ''}`, tone: s.profit < 0 ? 'bad' : 'ok' },
+      { i: BadgeCheck, l: `Contracts won ${when}`, v: money(s.wonValue, 0), sub: `${s.wonCount} project${s.wonCount === 1 ? '' : 's'} by contract signed date · incl. issued change orders` },
+      { i: TrendingUp, l: 'Expected profit on those', v: money(s.profit, 0), sub: `${pctStr(s.marginPct)} margin on budget${s.unpriced ? ` · ${s.unpriced} with no contract price left out` : ''}`, tone: s.profit < 0 ? 'bad' : 'ok' },
+      { i: HardHat, l: 'Projects running', v: String(s.projCount), sub: `${money(s.contract, 0)} contract value today` },
       { i: Gauge, l: 'Earned to date', v: money(s.earned, 0), sub: 'contract × % of budget spent' },
     ] },
     { title: 'What we are spending', hue: 'amber', tiles: [
-      { i: Wallet, l: 'Project budget (cost)', v: money(s.budget, 0) },
-      { i: Receipt, l: 'Actual cost to date', v: money(s.actual, 0), sub: `${pctStr(s.spentPct)} of budget` },
+      s.limited
+        ? { i: Receipt, l: `Cost ${when}`, v: money(s.costR, 0), sub: `${s.costCount} cost entr${s.costCount === 1 ? 'y' : 'ies'} by date · before tax` }
+        : { i: Receipt, l: 'Actual cost to date', v: money(s.actual, 0), sub: `${pctStr(s.spentPct)} of budget` },
+      { i: Wallet, l: 'Project budget (cost)', v: money(s.budget, 0), sub: 'projects running today' },
       { i: PiggyBank, l: 'Budget left', v: money(s.left, 0), tone: s.left < 0 ? 'bad' : undefined },
       { i: TriangleAlert, l: 'Projects over budget', v: String(s.overCount), tone: s.overCount ? 'bad' : 'ok' },
     ] },
