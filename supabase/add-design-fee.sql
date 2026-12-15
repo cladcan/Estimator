@@ -1,6 +1,6 @@
 -- What the designer (in-house or outsourced) is paid for a project, counted in the job's actual cost.
 -- Paste into Supabase → SQL Editor → Run. Safe to run more than once. Nothing already entered changes.
--- Run add-designer.sql first if you have not yet (it adds jobs.designer and jobs.designer_external).
+-- Also adds the designer columns (jobs.designer, jobs.designer_external), so this one file is all you need.
 --   jobs.design_fee  what the designer is paid, before HST. Added to the job's actual cost once the job has started.
 --                    Not added to the budget: design is already part of the estimate.
 alter table jobs add column if not exists designer text;
