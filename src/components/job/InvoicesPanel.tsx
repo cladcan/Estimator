@@ -1,100 +1,148 @@
 'use client';
-// Invoices and receipts kept with a job. Files go to the private "invoices" storage bucket;
-// each one has a row in `attachments` and can be linked to one of the job's cost entries.
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { supabase } from '@/lib/supabase';
-import { money, newId } from '@/lib/calc';
-import type { Attachment, Cost, Line } from '@/lib/types';
+// Every invoice of a job: the ones sent to the client and the ones received from suppliers, installers,
+// designers, subtrades or anyone else. Each keeps its number, date, amount before HST, HST, status and
+// photos or PDFs. An invoice is a record only: the actual cost still comes from the cost entries and the
+// design cost, and a received invoice can say which of those it is counted in, so nothing is counted twice.
+import { useMemo, useState } from 'react';
+import { clientBalance, money, r2 } from '@/lib/calc';
+import { INVOICE_KINDS, INVOICE_STATUSES, type Cost, type Invoice, type InvoiceDir, type InvoiceKind, type InvoiceStatus, type Job, type Line } from '@/lib/types';
+import type { useMoney } from '@/hooks/useMoney';
+import PaymentPhotos from '@/components/job/PaymentPhotos';
 import TextInput from '@/components/TextInput';
 import NumInput from '@/components/NumInput';
 
-const BUCKET = 'invoices';
-const safeName = (n: string) => n.replace(/[^\w.\- ]+/g, '_').slice(-120) || 'file';
-const kb = (n: number | null) => (n == null ? '' : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+type Money = ReturnType<typeof useMoney>;
+const SETUP = 'The invoice register is not set up yet: run supabase/add-invoice-register.sql in Supabase.';
+const total = (i: Invoice) => r2(Number(i.amount || 0) + Number(i.hst || 0));
+const live = (i: Invoice) => i.status !== 'cancelled';
+const sum = (l: Invoice[], f: (i: Invoice) => number = total) => r2(l.reduce((a, i) => a + f(i), 0));
+const today = () => new Date().toISOString().slice(0, 10);
+const STATUS_TONE: Record<InvoiceStatus, string> = { unpaid: 'text-warn', partial: 'text-warn', paid: 'text-ok', cancelled: 'text-muted line-through' };
 
-export default function InvoicesPanel({ jobId, costs, lines, editable }: { jobId: string; costs: Cost[]; lines: Line[]; editable: boolean }) {
-  const [rows, setRows] = useState<Attachment[] | null>(null);
-  const [msg, setMsg] = useState('');
+function Stat({ l, v, sub, tone }: { l: string; v: string; sub?: string; tone?: 'ok' | 'bad' | 'warn' }) {
+  const c = tone === 'bad' ? 'text-bad' : tone === 'ok' ? 'text-ok' : tone === 'warn' ? 'text-warn' : '';
+  return <div className="tile"><div className="label">{l}</div><div className={`text-xl font-semibold ${c}`}>{v}</div>{sub && <div className="text-xs text-muted">{sub}</div>}</div>;
+}
+
+export default function InvoicesPanel({ job, contractTotal, rate, editable, money: mo, costs, lines }: {
+  job: Job; contractTotal: number; rate: number; editable: boolean; money: Money; costs: Cost[]; lines: Line[];
+}) {
   const [open, setOpen] = useState(true);
+  const [tab, setTab] = useState<InvoiceDir>('sent');
+  const { m, api } = mo;
+  const setup = mo.invoicesNeedSetup;
+  const can = editable && !setup;
+  const photos = { files: m.files, thumbs: mo.thumbs, busy: mo.busy, api };
 
-  const load = useCallback(async () => {
-    const { data, error } = await supabase.from('attachments').select('*').eq('job_id', jobId).order('date', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false });
-    if (error) { setMsg(/relation|does not exist|schema cache/i.test(error.message) ? 'Invoice storage is not set up yet: run supabase/add-invoices.sql in Supabase.' : error.message); setRows([]); return; }
-    // Photos kept with a payment, a cost or the design cost are shown there.
-    setRows((data as Attachment[]).filter(a => !a.payment_id && !a.installer_payment_id && !a.for_design && a.source !== 'payment-photo'));
-  }, [jobId]);
-  useEffect(() => { load(); }, [load]);
+  const byDate = (a: Invoice, b: Invoice) => (a.date || '').localeCompare(b.date || '') || (a.created_at || '').localeCompare(b.created_at || '');
+  const sent = m.invoices.filter(i => i.direction === 'sent').sort(byDate);
+  const received = m.invoices.filter(i => i.direction === 'received').sort(byDate);
+  const rows = tab === 'sent' ? sent : received;
+
+  // Sent: what the client has been invoiced against the price and what they have paid.
+  const b = clientBalance(contractTotal, job.cash_agreed, rate, job.holdback_pct, m.payments, !!job.cash_no_hst);
+  const invoiced = sum(sent.filter(live));
+  const unpaidSent = sum(sent.filter(i => i.status === 'unpaid' || i.status === 'partial'));
+  // Received: what has come in, what is still to pay, and what is not yet in the actual cost.
+  const recLive = received.filter(live);
+  const unpaidRec = recLive.filter(i => i.status === 'unpaid' || i.status === 'partial');
+  const notInCost = recLive.filter(i => !i.cost_id && !i.for_design && !i.installer_id);
 
   const lineName = useMemo(() => new Map(lines.map(l => [l.id, l.name])), [lines]);
-  const costLabel = (c: Cost) => `${c.date || ''} · ${c.name || lineName.get(c.line_id) || 'Cost'} · ${money(Number(c.amount) || 0)}`;
   const sortedCosts = useMemo(() => [...costs].sort((a, b) => (b.date || '').localeCompare(a.date || '')), [costs]);
+  const costLabel = (c: Cost) => `${c.date || ''} · ${c.name || lineName.get(c.line_id) || 'Cost'} · ${money(Number(c.amount) || 0)}`;
+  const parties = [...new Set([...received.map(i => i.party), ...costs.map(c => c.name)].filter(Boolean) as string[])].sort();
 
-  async function upload(files: FileList | null) {
-    if (!files?.length) return;
-    for (const f of Array.from(files)) {
-      const id = newId('a'); const path = `${jobId}/${id}-${safeName(f.name)}`;
-      setMsg(`Uploading ${f.name}…`);
-      const up = await supabase.storage.from(BUCKET).upload(path, f, { contentType: f.type || undefined });
-      if (up.error) { setMsg(`Upload failed: ${up.error.message}`); return; }
-      const row = { id, job_id: jobId, cost_id: null, path, name: f.name, mime: f.type || null, size: f.size, date: new Date().toISOString().slice(0, 10), source: 'upload' };
-      const { error } = await supabase.from('attachments').insert(row);
-      if (error) { await supabase.storage.from(BUCKET).remove([path]); setMsg(`Upload failed: ${error.message}`); return; }
-    }
-    setMsg(''); load();
-  }
+  const hstFor = (inv: Invoice, amount: number | null) => {
+    if (inv.kind === 'installer' && inv.installer_id) { const ins = m.installers.find(x => x.id === inv.installer_id); if (ins && !ins.hst_no) return 0; }
+    return r2(Number(amount || 0) * rate);
+  };
+  const setStatus = (i: Invoice, status: InvoiceStatus) => api.patchInvoice(i.id, { status, paid_date: status === 'paid' ? i.paid_date || today() : status === 'unpaid' ? null : i.paid_date });
+  const setKind = (i: Invoice, kind: InvoiceKind) => api.patchInvoice(i.id, { kind, installer_id: kind === 'installer' ? i.installer_id : null, for_design: kind === 'designer' ? i.for_design : false });
+  const setCounted = (i: Invoice, v: string) => api.patchInvoice(i.id, v === 'design' ? { for_design: true, cost_id: null } : { for_design: false, cost_id: v || null });
 
-  async function view(a: Attachment) {
-    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(a.path, 300);
-    if (error || !data) { setMsg(`Could not open ${a.name}: ${error?.message}`); return; }
-    window.open(data.signedUrl, '_blank', 'noopener');
-  }
+  const legacyNo = job.invoice_no && !sent.some(i => (i.number || '').trim() === job.invoice_no!.trim()) ? job.invoice_no : null;
+  const add = () => tab === 'sent'
+    ? api.addInvoice({ direction: 'sent', kind: 'client', party: job.client || null })
+    : api.addInvoice({ direction: 'received', kind: 'supplier' });
 
-  async function patch(id: string, p: Partial<Attachment>) {
-    setRows(r => r && r.map(x => (x.id === id ? { ...x, ...p } : x)));
-    const { error } = await supabase.from('attachments').update(p).eq('id', id);
-    if (error) setMsg(error.message);
-  }
-
-  async function remove(a: Attachment) {
-    if (!confirm(`Delete ${a.name}? The file is removed for good.`)) return;
-    const s = await supabase.storage.from(BUCKET).remove([a.path]);
-    if (s.error) { setMsg(s.error.message); return; }
-    await supabase.from('attachments').delete().eq('id', a.id); load();
-  }
-
-  const total = (rows || []).reduce((t, a) => t + (Number(a.amount) || 0), 0);
+  const head = <tr className="text-left text-muted">
+    <th className="py-1 pr-2">Date</th>
+    {tab === 'received' && <th className="pr-2">From</th>}
+    <th className="pr-2">Invoice #</th><th className="pr-2">Before HST</th><th className="pr-2">HST</th><th className="pr-2 text-right">Total</th>
+    {tab === 'sent' && <th className="pr-2">Due</th>}
+    <th className="pr-2">Status</th><th className="pr-2">Paid on</th>
+    {tab === 'received' && <th className="pr-2" title="Where this invoice is already counted in the job's actual cost">Counted in cost as</th>}
+    <th className="pr-2">Photos / PDF</th><th className="pr-2">Note</th><th />
+  </tr>;
 
   return (
     <div className="card space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <button className="label" onClick={() => setOpen(!open)}><span className="chev" data-open={!!(open)} aria-hidden="true">▸</span> Invoices &amp; receipts ({rows?.length ?? '…'})</button>
-        {total > 0 && <span className="text-sm text-ink2">{money(total)} before tax</span>}
-        {editable && <label className="btn cursor-pointer ml-auto">+ Add invoices<input type="file" multiple accept="image/*,application/pdf" className="hidden" onChange={e => { upload(e.target.files); e.target.value = ''; }} /></label>}
-      </div>
-      {msg && <div className="text-sm text-warn">{msg}</div>}
-      {open && rows && (rows.length ? (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr className="text-left text-muted"><th className="py-1 pr-2">File</th><th className="pr-2">Date</th><th className="pr-2">Supplier</th><th className="pr-2">Invoice #</th><th className="pr-2">Amount</th><th className="pr-2">Cost entry</th><th /></tr></thead>
-            <tbody>
-              {rows.map(a => (
-                <tr key={a.id} className="border-t border-line align-middle">
-                  <td className="py-1 pr-2"><button className="text-accent underline text-left" onClick={() => view(a)}>{a.mime === 'application/pdf' ? '📄' : '🖼️'} {a.name}</button> <span className="text-xs text-muted">{kb(a.size)}</span></td>
-                  <td className="pr-2"><input type="date" className="input w-36" disabled={!editable} value={a.date || ''} onChange={e => patch(a.id, { date: e.target.value || null })} /></td>
-                  <td className="pr-2"><TextInput className="w-40" value={a.supplier} disabled={!editable} onChange={v => patch(a.id, { supplier: v || null })} /></td>
-                  <td className="pr-2"><TextInput className="w-28" value={a.invoice_no} disabled={!editable} onChange={v => patch(a.id, { invoice_no: v || null })} /></td>
-                  <td className="pr-2"><NumInput className="w-28" value={a.amount} disabled={!editable} onChange={v => patch(a.id, { amount: v })} /></td>
-                  <td className="pr-2"><select className="input w-64" disabled={!editable} value={a.cost_id || ''} onChange={e => patch(a.id, { cost_id: e.target.value || null })}>
-                    <option value="">— not linked —</option>
-                    {sortedCosts.map(c => <option key={c.id} value={c.id}>{costLabel(c)}</option>)}
-                  </select></td>
-                  <td className="text-right">{editable && <button className="btn-sm text-bad" onClick={() => remove(a)}>Delete</button>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <button className="label" onClick={() => setOpen(!open)}><span className="chev" data-open={!!open} aria-hidden="true">▸</span> Invoices ({m.invoices.length})</button>
+        <div className="seg-group">
+          <button className={`seg seg-sm ${tab === 'sent' ? 'seg-on' : ''}`} onClick={() => { setTab('sent'); setOpen(true); }}>Sent to client ({sent.length})</button>
+          <button className={`seg seg-sm ${tab === 'received' ? 'seg-on' : ''}`} onClick={() => { setTab('received'); setOpen(true); }}>Received ({received.length})</button>
         </div>
-      ) : <div className="text-sm text-muted">No invoices yet. Add photos or PDFs of invoices and receipts for this job.</div>)}
+        {can && <button className="btn ml-auto" onClick={add}>{tab === 'sent' ? '+ Invoice sent' : '+ Invoice received'}</button>}
+      </div>
+      {setup && <div className="text-sm text-warn">{SETUP}</div>}
+      {mo.error && <div className="text-sm text-bad">{mo.error}</div>}
+      {mo.busy && <div className="text-sm text-ink2">{mo.busy}</div>}
+      {open && !setup && <>
+        {tab === 'sent' ? <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+          <Stat l="Invoiced to client" v={money(invoiced)} sub={b.total ? `of ${money(b.total)} price with HST` : 'HST included'} />
+          <Stat l="Left to invoice" v={money(r2(b.total - invoiced))} tone={b.total - invoiced < -0.005 ? 'bad' : undefined} sub={b.total - invoiced < -0.005 ? 'more invoiced than the price: check change orders' : undefined} />
+          <Stat l="Received from client" v={money(b.received)} sub="from Client payments" />
+          <Stat l="Invoiced, not yet paid" v={money(r2(Math.max(0, invoiced - b.received)))} tone={invoiced - b.received > 0.005 ? 'warn' : 'ok'} sub={unpaidSent ? `${money(unpaidSent)} on invoices marked unpaid` : undefined} />
+        </div> : <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+          <Stat l="Invoices received" v={money(sum(recLive))} sub={`${money(sum(recLive, i => Number(i.amount || 0)))} before HST · ${money(sum(recLive, i => Number(i.hst || 0)))} HST`} />
+          <Stat l="Still to pay" v={money(sum(unpaidRec))} tone={unpaidRec.length ? 'warn' : 'ok'} sub={`${unpaidRec.length} unpaid or partly paid`} />
+          <Stat l="Not counted in cost" v={`${notInCost.length}`} tone={notInCost.length ? 'warn' : 'ok'} sub={notInCost.length ? `${money(sum(notInCost, i => Number(i.amount || 0)))} before HST: add a cost entry, then pick it` : 'every invoice is matched'} />
+          <Stat l="HST paid on invoices" v={money(sum(recLive.filter(i => i.status === 'paid'), i => Number(i.hst || 0)))} sub="on invoices marked paid" />
+        </div>}
+
+        {tab === 'sent' && legacyNo && can && <div className="text-sm text-ink2">The project record has invoice #{legacyNo}. <button className="text-accent underline" onClick={() => api.addInvoice({ direction: 'sent', kind: 'client', party: job.client || null, number: legacyNo, date: job.closed_date || today() })}>Add it here</button> and fill in its amount.</div>}
+
+        {rows.length ? <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead>{head}</thead>
+          <tbody>{rows.map(i => (
+            <tr key={i.id} className={`border-t border-line align-middle ${i.status === 'cancelled' ? 'opacity-60' : ''}`}>
+              <td className="py-1 pr-2"><input type="date" className="input w-36" disabled={!can} value={i.date || ''} onChange={e => api.patchInvoice(i.id, { date: e.target.value || null })} /></td>
+              {tab === 'received' && <td className="pr-2"><span className="flex gap-1">
+                <select className="input w-28" aria-label="Who it is from" disabled={!can} value={i.kind} onChange={e => setKind(i, e.target.value as InvoiceKind)}>{INVOICE_KINDS.map(k => <option key={k.id} value={k.id}>{k.label}</option>)}</select>
+                {i.kind === 'installer' && m.installers.length > 0
+                  ? <select className="input w-40" aria-label="Installer" disabled={!can} value={i.installer_id || ''} onChange={e => { const ins = m.installers.find(x => x.id === e.target.value); api.patchInvoice(i.id, { installer_id: ins?.id || null, party: ins ? ins.company || ins.name : i.party, hst: ins && !ins.hst_no ? 0 : i.hst }); }}>
+                      <option value="">Pick installer…</option>{m.installers.map(x => <option key={x.id} value={x.id}>{x.company || x.name || 'Installer'}</option>)}</select>
+                  : <TextInput className="w-40" value={i.party} disabled={!can} placeholder={i.kind === 'designer' ? job.designer || 'Name' : 'Name'} list="inv-parties" onChange={v => api.patchInvoice(i.id, { party: v || null })} />}
+              </span></td>}
+              <td className="pr-2"><TextInput className="w-28" value={i.number} disabled={!can} onChange={v => api.patchInvoice(i.id, { number: v || null })} /></td>
+              <td className="pr-2"><NumInput className="w-28" value={i.amount} disabled={!can} onChange={v => api.patchInvoice(i.id, { amount: v ?? 0, hst: hstFor(i, v) })} /></td>
+              <td className="pr-2"><NumInput className="w-24" value={i.hst} disabled={!can} onChange={v => api.patchInvoice(i.id, { hst: v ?? 0 })} /></td>
+              <td className="pr-2 text-right font-medium whitespace-nowrap">{money(total(i))}</td>
+              {tab === 'sent' && <td className="pr-2"><input type="date" className="input w-36" disabled={!can} value={i.due_date || ''} onChange={e => api.patchInvoice(i.id, { due_date: e.target.value || null })} /></td>}
+              <td className="pr-2"><select className={`input w-32 ${STATUS_TONE[i.status]}`} disabled={!can} value={i.status} onChange={e => setStatus(i, e.target.value as InvoiceStatus)}>{INVOICE_STATUSES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></td>
+              <td className="pr-2"><input type="date" className="input w-36" disabled={!can || i.status === 'unpaid' || i.status === 'cancelled'} value={i.paid_date || ''} onChange={e => api.patchInvoice(i.id, { paid_date: e.target.value || null })} /></td>
+              {tab === 'received' && <td className="pr-2">{i.kind === 'installer' && i.installer_id
+                ? <span className="text-xs text-muted">Installers panel</span>
+                : <select className={`input w-56 ${!i.cost_id && !i.for_design && i.status !== 'cancelled' ? 'text-warn' : ''}`} disabled={!can} value={i.for_design ? 'design' : i.cost_id || ''} onChange={e => setCounted(i, e.target.value)}>
+                    <option value="">Not in costs yet</option>
+                    <option value="design">Design cost{job.design_fee ? ` · ${money(Number(job.design_fee))}` : ''}</option>
+                    {sortedCosts.map(c => <option key={c.id} value={c.id}>{costLabel(c)}</option>)}
+                  </select>}</td>}
+              <td className="pr-2"><PaymentPhotos photos={photos} link={{ invoice_id: i.id }} amount={total(i)} editable={can} label="File" title="Add a photo or PDF of the invoice" /></td>
+              <td className="pr-2"><TextInput className="w-40" value={i.note} disabled={!can} onChange={v => api.patchInvoice(i.id, { note: v || null })} /></td>
+              <td className="text-right">{can && <button className="text-bad" title="Delete invoice" onClick={() => confirm(`Delete invoice ${i.number ? '#' + i.number + ' ' : ''}of ${money(total(i))}${m.files.some(f => f.invoice_id === i.id) ? ' and its files' : ''}?`) && api.deleteInvoice(i.id)}>×</button>}</td>
+            </tr>))}</tbody>
+        </table>
+        <datalist id="inv-parties">{parties.map(p => <option key={p} value={p} />)}</datalist>
+        </div> : <div className="text-sm text-muted">{tab === 'sent'
+          ? 'No invoices sent yet. Add each invoice sent to the client, with its number, date and amount.'
+          : 'No invoices received yet. Add every invoice from suppliers, installers, designers or anyone else, with a photo or PDF of it.'}</div>}
+        <div className="text-xs text-muted">{tab === 'sent'
+          ? <>Type the amount before HST; the HST is worked out at this job&apos;s {r2(rate * 100)}% rate and can be changed. Money received is still recorded under Client payments.</>
+          : <>An invoice here does not add to the actual cost. Enter the cost on its line as usual (or the design cost in the project record), then pick it under &ldquo;Counted in cost as&rdquo; so the two are matched and nothing is counted twice.</>}</div>
+      </>}
     </div>
   );
 }

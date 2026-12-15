@@ -10,7 +10,8 @@ export default function PaymentPhotos({ photos, link, amount, editable, label = 
 }) {
   const { files, thumbs, api } = photos;
   const mine = files.filter(f =>
-    link.payment_id ? f.payment_id === link.payment_id
+    link.invoice_id ? f.invoice_id === link.invoice_id
+    : link.payment_id ? f.payment_id === link.payment_id
       : link.installer_payment_id ? f.installer_payment_id === link.installer_payment_id
         : link.cost_id ? f.cost_id === link.cost_id
           : link.for_design ? !!f.for_design : false);

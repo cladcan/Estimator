@@ -106,6 +106,8 @@ export type Attachment = {
   payment_id?: string | null; installer_payment_id?: string | null;
   /** A photo of the design cost payment (jobs.design_fee). */
   for_design?: boolean;
+  /** Set when this file is a photo or PDF of an invoice in the invoice register. */
+  invoice_id?: string | null;
 };
 
 export type PayMethod = 'cash' | 'cheque' | 'etransfer' | 'card' | 'other';
@@ -128,3 +130,22 @@ export type Installer = {
 };
 /** Money paid to an installer. amount includes HST if they charged it; hst is that part. */
 export type InstallerPayment = { id: string; job_id: string; installer_id: string; date: string; amount: number; hst: number; method: PayMethod; ref: string | null; note: string | null };
+
+/** An invoice sent to the client or received from anyone the job pays. amount is before HST; total = amount + hst. */
+export type InvoiceDir = 'sent' | 'received';
+export type InvoiceKind = 'client' | 'supplier' | 'installer' | 'designer' | 'subtrade' | 'other';
+export const INVOICE_KINDS: { id: InvoiceKind; label: string }[] = [
+  { id: 'supplier', label: 'Supplier' }, { id: 'installer', label: 'Installer' }, { id: 'designer', label: 'Designer' },
+  { id: 'subtrade', label: 'Subtrade' }, { id: 'other', label: 'Other' },
+];
+export type InvoiceStatus = 'unpaid' | 'partial' | 'paid' | 'cancelled';
+export const INVOICE_STATUSES: { id: InvoiceStatus; label: string }[] = [
+  { id: 'unpaid', label: 'Unpaid' }, { id: 'partial', label: 'Partly paid' }, { id: 'paid', label: 'Paid' }, { id: 'cancelled', label: 'Cancelled' },
+];
+export type Invoice = {
+  id: string; job_id: string; direction: InvoiceDir; kind: InvoiceKind; party: string | null; installer_id: string | null;
+  number: string | null; date: string | null; due_date: string | null; amount: number; hst: number;
+  status: InvoiceStatus; paid_date: string | null;
+  /** Where a received invoice is already counted in the actual cost: a cost entry, or the design cost. */
+  cost_id: string | null; for_design: boolean; note: string | null; created_at?: string; created_by?: string | null;
+};

@@ -5,13 +5,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { newId } from '@/lib/calc';
-import type { Attachment, Installer, InstallerPayment, Payment } from '@/lib/types';
+import type { Attachment, Installer, InstallerPayment, Invoice, Payment } from '@/lib/types';
 
-export type MoneyData = { payments: Payment[]; installers: Installer[]; instPays: InstallerPayment[]; files: Attachment[] };
-const EMPTY: MoneyData = { payments: [], installers: [], instPays: [], files: [] };
+export type MoneyData = { payments: Payment[]; installers: Installer[]; instPays: InstallerPayment[]; files: Attachment[]; invoices: Invoice[] };
+const EMPTY: MoneyData = { payments: [], installers: [], instPays: [], files: [], invoices: [] };
 const BUCKET = 'invoices';
 const safeName = (n: string) => n.replace(/[^\w.\- ]+/g, '_').slice(-120) || 'file';
-export type PhotoLink = { payment_id?: string; installer_payment_id?: string; cost_id?: string; for_design?: boolean };
+export type PhotoLink = { payment_id?: string; installer_payment_id?: string; cost_id?: string; for_design?: boolean; invoice_id?: string };
 const missing = (m: string) => /relation|does not exist|schema cache|column/i.test(m);
 
 export function useMoney(jobId: string) {
@@ -19,20 +19,24 @@ export function useMoney(jobId: string) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [needsSetup, setNeedsSetup] = useState(false);
+  /** true until supabase/add-invoice-register.sql has been run. */
+  const [invoicesNeedSetup, setInvoicesNeedSetup] = useState(false);
   const [busy, setBusy] = useState('');
   /** Short-lived links to show each photo as a thumbnail, by attachment id. */
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
-    const [p, i, ip, f] = await Promise.all([
+    const [p, i, ip, f, inv] = await Promise.all([
       supabase.from('payments').select('*').eq('job_id', jobId).order('date').order('created_at'),
       supabase.from('installers').select('*').eq('job_id', jobId).order('pos'),
       supabase.from('installer_payments').select('*').eq('job_id', jobId).order('date').order('created_at'),
       supabase.from('attachments').select('*').eq('job_id', jobId),
+      supabase.from('invoices').select('*').eq('job_id', jobId).order('date').order('created_at'),
     ]);
+    if (inv.error) { if (missing(inv.error.message)) setInvoicesNeedSetup(true); else setError(inv.error.message); } else setInvoicesNeedSetup(false);
     const err = [p, i, ip].find(r => r.error)?.error;
     if (err) { if (missing(err.message)) setNeedsSetup(true); else setError(err.message); }
-    setM({ payments: (p.data || []) as Payment[], installers: (i.data || []) as Installer[], instPays: (ip.data || []) as InstallerPayment[], files: (f.data || []) as Attachment[] });
+    setM({ payments: (p.data || []) as Payment[], installers: (i.data || []) as Installer[], instPays: (ip.data || []) as InstallerPayment[], files: (f.data || []) as Attachment[], invoices: (inv.data || []) as Invoice[] });
     setLoaded(true);
   }, [jobId]);
 
@@ -41,7 +45,7 @@ export function useMoney(jobId: string) {
     const ch = supabase.channel('money-' + jobId);
     let t: ReturnType<typeof setTimeout> | undefined;
     const later = () => { clearTimeout(t); t = setTimeout(load, 800); };
-    for (const tb of ['payments', 'installers', 'installer_payments', 'attachments']) ch.on('postgres_changes', { event: '*', schema: 'public', table: tb, filter: `job_id=eq.${jobId}` }, later);
+    for (const tb of ['payments', 'installers', 'installer_payments', 'attachments', 'invoices']) ch.on('postgres_changes', { event: '*', schema: 'public', table: tb, filter: `job_id=eq.${jobId}` }, later);
     ch.subscribe();
     return () => { clearTimeout(t); supabase.removeChannel(ch); };
   }, [jobId, load]);
@@ -78,6 +82,13 @@ export function useMoney(jobId: string) {
     patchInstPay: (id: string, p: Partial<InstallerPayment>) => { setM(x => ({ ...x, instPays: x.instPays.map(r => r.id === id ? { ...r, ...p } : r) })); return write(supabase.from('installer_payments').update(p).eq('id', id)); },
     deleteInstPay: async (id: string) => { await dropFiles(f => f.installer_payment_id === id); setM(x => ({ ...x, instPays: x.instPays.filter(r => r.id !== id) })); return write(supabase.from('installer_payments').delete().eq('id', id)); },
 
+    addInvoice: (p: Partial<Invoice>) => {
+      const row: Invoice = { id: newId('inv'), job_id: jobId, direction: 'received', kind: 'supplier', party: null, installer_id: null, number: null, date: new Date().toISOString().slice(0, 10), due_date: null, amount: 0, hst: 0, status: 'unpaid', paid_date: null, cost_id: null, for_design: false, note: null, ...p };
+      setM(x => ({ ...x, invoices: [...x.invoices, row] })); return write(supabase.from('invoices').insert(row));
+    },
+    patchInvoice: (id: string, p: Partial<Invoice>) => { setM(x => ({ ...x, invoices: x.invoices.map(r => r.id === id ? { ...r, ...p } : r) })); return write(supabase.from('invoices').update(p).eq('id', id)); },
+    deleteInvoice: async (id: string) => { await dropFiles(f => f.invoice_id === id); setM(x => ({ ...x, invoices: x.invoices.filter(r => r.id !== id) })); return write(supabase.from('invoices').delete().eq('id', id)); },
+
     /** Keep photos (cheque, bank draft, receipt) or PDFs with a client payment, an installer payment, a cost or the design cost. */
     attach: async (files: FileList | File[], link: PhotoLink, amount?: number) => {
       const list = Array.from(files); if (!list.length) return;
@@ -91,6 +102,7 @@ export function useMoney(jobId: string) {
         const { error } = await supabase.from('attachments').insert(row);
         if (error) {
           await supabase.storage.from(BUCKET).remove([path]); setBusy('');
+          if (link.invoice_id && missing(error.message)) { setError('Invoice files are not set up yet: run supabase/add-invoice-register.sql in Supabase.'); return; }
           setError(link.for_design && missing(error.message) ? 'Design cost photos are not set up yet: run supabase/add-payment-photos.sql in Supabase.' : `Upload failed: ${error.message}`); return;
         }
       }
@@ -124,8 +136,9 @@ export function useMoney(jobId: string) {
     return () => { live = false; };
   }, [m.files, thumbs]);
 
-  const receiptCostIds = useMemo(() => new Set(m.files.map(f => f.cost_id).filter(Boolean) as string[]), [m.files]);
-  return { m, loaded, error, needsSetup, api, receiptCostIds, thumbs, busy };
+  // A cost counts as backed by a receipt when a photo is kept with it, or an invoice in the register says it is counted there.
+  const receiptCostIds = useMemo(() => new Set([...m.files.map(f => f.cost_id), ...m.invoices.filter(i => i.status !== 'cancelled').map(i => i.cost_id)].filter(Boolean) as string[]), [m.files, m.invoices]);
+  return { m, loaded, error, needsSetup, invoicesNeedSetup, api, receiptCostIds, thumbs, busy };
 }
 export type MoneyApi = ReturnType<typeof useMoney>['api'];
 export type Photos = { files: Attachment[]; thumbs: Record<string, string>; busy: string; api: MoneyApi };
