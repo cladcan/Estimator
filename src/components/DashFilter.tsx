@@ -14,7 +14,7 @@ export default function DashFilter({ q, setQ, range, setRange, found, total }: {
       <label className="relative flex-1 min-w-[240px]">
         <span className="sr-only">Search projects</span>
         <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none" aria-hidden="true" />
-        <input className="input pl-8 pr-8 py-1.5" type="text" enterKeyHint="search" placeholder="Search by address, name, ref, client or supervisor" value={q} onChange={e => setQ(e.target.value)} />
+        <input className="input pl-8 pr-8 py-1.5" type="text" enterKeyHint="search" placeholder="Search by address, name, ref, client, supervisor or designer" value={q} onChange={e => setQ(e.target.value)} />
         {q && <button className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink" onClick={() => setQ('')} aria-label="Clear search"><X size={15} /></button>}
       </label>
       <label className="flex items-center gap-2 text-sm text-ink2">

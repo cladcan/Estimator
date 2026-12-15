@@ -38,6 +38,10 @@ export function ProjectRecordPanel({ job, editable, patchJob }: { job: Job; edit
       {open && <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <label className="text-sm text-ink2 flex flex-col gap-1 lg:col-span-2">Site address<TextInput value={job.site_address ?? null} disabled={!editable} onChange={v => patchJob({ site_address: v || null })} /></label>
         <label className="text-sm text-ink2 flex flex-col gap-1">Site supervisor<TextInput value={job.site_supervisor ?? null} disabled={!editable} onChange={v => patchJob({ site_supervisor: v || null })} /></label>
+        <label className="text-sm text-ink2 flex flex-col gap-1">Designer<span className="flex gap-2">
+          <TextInput className="min-w-0 flex-1" value={job.designer ?? null} disabled={!editable} placeholder={job.designer_external ? 'Outside designer or firm' : 'Who designed it'} onChange={v => patchJob({ designer: v || null })} />
+          <select className="input w-32" aria-label="In-house or outsourced" disabled={!editable} value={job.designer_external ? 'external' : 'internal'} onChange={e => patchJob({ designer_external: e.target.value === 'external' })}>
+            <option value="internal">In-house</option><option value="external">Outsourced</option></select></span></label>
         <label className="text-sm text-ink2 flex flex-col gap-1">Invoice #<TextInput value={job.invoice_no ?? null} disabled={!editable} onChange={v => patchJob({ invoice_no: v || null })} /></label>
         <label className="text-sm text-ink2 flex flex-col gap-1">Client phone<TextInput value={job.client_phone ?? null} disabled={!editable} onChange={v => patchJob({ client_phone: v || null })} /></label>
         <label className="text-sm text-ink2 flex flex-col gap-1">Client email<TextInput value={job.client_email ?? null} disabled={!editable} onChange={v => patchJob({ client_email: v || null })} /></label>

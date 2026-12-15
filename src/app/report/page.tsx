@@ -10,7 +10,7 @@ import type { Job, Payment } from '@/lib/types';
 type Total = { id: string; started: string | null; contract: number; contract_total: number; actual: number };
 type Pay = Pick<Payment, 'job_id' | 'date' | 'amount' | 'hst' | 'method' | 'kind'>;
 type R = {
-  id: string; ref: string | null; name: string; address: string; supervisor: string; invoice: string;
+  id: string; ref: string | null; name: string; address: string; supervisor: string; designer: string; designerExt: boolean; invoice: string;
   signed: string | null; amount: number; cos: number; actual: number; start: string | null; closed: string | null;
   waiting: number | null; waitingSoFar: boolean; pays: Pay[]; received: number; status: Status;
 };
@@ -47,7 +47,7 @@ export default function Report() {
         const tt = tot.get(job.id); const ps = pays.get(job.id) || [];
         const signed = job.contract_signed || null, start = job.start_date || null, closed = job.closed_date || null;
         return {
-          id: job.id, ref: job.ref, name: job.name, address: job.site_address || '', supervisor: job.site_supervisor || '', invoice: job.invoice_no || '',
+          id: job.id, ref: job.ref, name: job.name, address: job.site_address || '', supervisor: job.site_supervisor || '', designer: job.designer || '', designerExt: !!job.designer_external, invoice: job.invoice_no || '',
           signed, amount: Number(job.contract) || 0, cos: (Number(tt?.contract_total) || 0) - (Number(tt?.contract) || 0), actual: Number(tt?.actual) || 0,
           start, closed, waiting: signed ? days(signed, start ? local(start) : today) : null, waitingSoFar: !!signed && !start,
           pays: ps, received: ps.reduce((a, x) => a + (Number(x.amount) || 0), 0),
@@ -66,9 +66,9 @@ export default function Report() {
   const missing = shown.filter(r => !r.signed || !r.start).length;
 
   const download = () => {
-    const head = ['Ref', 'Project', 'Project address', 'Site supervisor', 'Invoice #', 'Contracted date', 'Contracted amount', 'Change orders', 'Actual cost', 'Actual start date', 'Days waiting to start',
+    const head = ['Ref', 'Project', 'Project address', 'Site supervisor', 'Designer', 'Design', 'Invoice #', 'Contracted date', 'Contracted amount', 'Change orders', 'Actual cost', 'Actual start date', 'Days waiting to start',
       ...Array.from({ length: nPay }, (_, i) => [`Payment ${i + 1} date`, `Payment ${i + 1} amount`, `Payment ${i + 1} method`]).flat(), 'Total received', 'Actual closing date', 'Last payment date', 'Last payment amount'];
-    const body = shown.map(r => { const last = r.pays[r.pays.length - 1]; return [r.ref, r.name, r.address, r.supervisor, r.invoice, r.signed, r.amount.toFixed(2), r.cos.toFixed(2), r.actual.toFixed(2), r.start, r.waiting,
+    const body = shown.map(r => { const last = r.pays[r.pays.length - 1]; return [r.ref, r.name, r.address, r.supervisor, r.designer, r.designer ? (r.designerExt ? 'Outsourced' : 'In-house') : '', r.invoice, r.signed, r.amount.toFixed(2), r.cos.toFixed(2), r.actual.toFixed(2), r.start, r.waiting,
       ...Array.from({ length: nPay }, (_, i) => { const p = r.pays[i]; return p ? [p.date, Number(p.amount).toFixed(2), payTag(p) || p.method] : ['', '', '']; }).flat(),
       r.received.toFixed(2), r.closed, last?.date, last ? Number(last.amount).toFixed(2) : '']; });
     const blob = new Blob([[head, ...body].map(l => l.map(csvCell).join(',')).join('\n')], { type: 'text/csv' });
@@ -96,6 +96,7 @@ export default function Report() {
             <tr>
               <th className="th align-bottom sticky left-0 bg-surface z-10" rowSpan={2}>Project address</th>
               <th className="th align-bottom" rowSpan={2}>Site supervisor</th>
+              <th className="th align-bottom" rowSpan={2}>Designer</th>
               <th className="th align-bottom" rowSpan={2}>Invoice #</th>
               <th className={grp} colSpan={2}>Contracted</th>
               <th className="th align-bottom text-right border-l border-line" rowSpan={2}>Change orders</th>
@@ -118,6 +119,7 @@ export default function Report() {
                 <td className="td py-2 sticky left-0 bg-surface"><Link href={`/jobs/${r.id}`} className="font-medium hover:underline">{r.address || r.name}</Link>
                   <div className="text-xs text-muted">{[r.address && r.name, r.ref].filter(Boolean).join(' · ')}</div></td>
                 <td className="td">{r.supervisor || <span className="text-muted">—</span>}</td>
+                <td className="td">{r.designer ? <>{r.designer}{r.designerExt && <span className="pill tone-gray ml-1.5">outsourced</span>}</> : <span className="text-muted">—</span>}</td>
                 <td className="td">{r.invoice || <span className="text-muted">—</span>}</td>
                 <td className="td border-l border-line tabular-nums">{fmt(r.signed) || <span className="text-muted">—</span>}</td>
                 <td className="td text-right tabular-nums">{money(r.amount, 0)}</td>
