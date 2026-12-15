@@ -266,6 +266,7 @@ create table if not exists attachments (
 create index if not exists attachments_job on attachments(job_id);
 alter table attachments add column if not exists payment_id text references payments(id) on delete cascade;  -- receipt kept with a client payment
 alter table attachments add column if not exists installer_payment_id text references installer_payments(id) on delete cascade;
+alter table attachments add column if not exists for_design boolean not null default false;  -- photo of the design cost payment (jobs.design_fee)
 
 -- Keep lines.proj_amount = act_amount + its breakdown costs.
 create or replace function refresh_proj_amount(p_line text) returns void language sql security definer set search_path = public as $$
@@ -396,7 +397,7 @@ create policy invoices_delete on storage.objects for delete to authenticated usi
 
 -- ───────── Live updates ─────────
 do $$ declare t text; begin
-  foreach t in array array['jobs','sections','lines','costs','phases','change_orders','payments','installers','installer_payments'] loop
+  foreach t in array array['jobs','sections','lines','costs','phases','change_orders','payments','installers','installer_payments','attachments'] loop
     if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
        and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = t) then
       execute format('alter publication supabase_realtime add table %I', t);

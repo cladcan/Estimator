@@ -3,12 +3,14 @@
 // cash / non-cash split, holdback, installers and what was paid to them.
 import { useState } from 'react';
 import { clientBalance, hstOf, installerBalance, money, r2 } from '@/lib/calc';
-import { PAY_KINDS, PAY_METHODS, type Attachment, type Cost, type Job, type PayMethod, type PayKind } from '@/lib/types';
+import { PAY_KINDS, PAY_METHODS, type Cost, type Job, type PayMethod, type PayKind } from '@/lib/types';
 import type { MoneyApi, MoneyData } from '@/hooks/useMoney';
+import PaymentPhotos from '@/components/job/PaymentPhotos';
 import TextInput from '@/components/TextInput';
 import NumInput from '@/components/NumInput';
 
-type Money = { m: MoneyData; api: MoneyApi; error: string; needsSetup: boolean };
+type Money = { m: MoneyData; api: MoneyApi; error: string; needsSetup: boolean; thumbs: Record<string, string>; busy: string };
+const photosOf = (mo: Money) => ({ files: mo.m.files, thumbs: mo.thumbs, busy: mo.busy, api: mo.api });
 const SETUP = 'Payments and installers are not set up yet: run supabase/add-payments.sql in Supabase.';
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -19,22 +21,17 @@ function Stat({ l, v, sub, tone }: { l: string; v: string; sub?: string; tone?: 
   const c = tone === 'bad' ? 'text-bad' : tone === 'ok' ? 'text-ok' : tone === 'warn' ? 'text-warn' : '';
   return <div className="tile"><div className="label">{l}</div><div className={`text-xl font-semibold ${c}`}>{v}</div>{sub && <div className="text-xs text-muted">{sub}</div>}</div>;
 }
-function Receipts({ files, editable, onAdd, onView }: { files: Attachment[]; editable: boolean; onAdd: (f: File) => void; onView: (a: Attachment) => void }) {
-  return <span className="flex flex-wrap items-center gap-1">
-    {files.map(a => <button key={a.id} className="text-accent underline text-xs" title={a.name} onClick={() => onView(a)}>{a.mime === 'application/pdf' ? '📄' : '🖼️'} receipt</button>)}
-    {editable && <label className="btn-sm cursor-pointer" title="Add a photo or PDF of the receipt">+ file<input type="file" accept="image/*,application/pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) onAdd(f); e.target.value = ''; }} /></label>}
-  </span>;
-}
 const MethodSelect = ({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (v: PayMethod) => void }) =>
   <select className="input w-28" disabled={disabled} value={value} onChange={e => onChange(e.target.value as PayMethod)}>{PAY_METHODS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select>;
 
 // ───── Project record ─────
-export function ProjectRecordPanel({ job, editable, patchJob }: { job: Job; editable: boolean; patchJob: (p: Partial<Job>) => unknown }) {
+export function ProjectRecordPanel({ job, editable, patchJob, money: mo }: { job: Job; editable: boolean; patchJob: (p: Partial<Job>) => unknown; money?: Money }) {
   const [open, setOpen] = useState(true);
   const status = job.closed_date ? `Closed ${job.closed_date}` : job.start_date || job.started ? 'Running' : '';
   return (
     <div className="card space-y-3">
       <Head title="Project record" open={open} setOpen={setOpen} right={status && <span className={`pill ${job.closed_date ? 'tone-gray' : 'tone-green'}`}>{status}</span>} />
+      {mo?.error && <div className="text-sm text-bad">{mo.error}</div>}
       {open && <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <label className="text-sm text-ink2 flex flex-col gap-1 lg:col-span-2">Site address<TextInput value={job.site_address ?? null} disabled={!editable} onChange={v => patchJob({ site_address: v || null })} /></label>
         <label className="text-sm text-ink2 flex flex-col gap-1">Site supervisor<TextInput value={job.site_supervisor ?? null} disabled={!editable} onChange={v => patchJob({ site_supervisor: v || null })} /></label>
@@ -42,7 +39,8 @@ export function ProjectRecordPanel({ job, editable, patchJob }: { job: Job; edit
           <TextInput className="min-w-0 flex-1" value={job.designer ?? null} disabled={!editable} placeholder={job.designer_external ? 'Outside designer or firm' : 'Who designed it'} onChange={v => patchJob({ designer: v || null })} />
           <select className="input w-32" aria-label="In-house or outsourced" disabled={!editable} value={job.designer_external ? 'external' : 'internal'} onChange={e => patchJob({ designer_external: e.target.value === 'external' })}>
             <option value="internal">In-house</option><option value="external">Outsourced</option></select></span></label>
-        <label className="text-sm text-ink2 flex flex-col gap-1" title="What the designer is paid. Counted in the job's actual cost once the job has started (the estimate already includes design, so the budget doesn't change)">Design cost paid (before HST)<NumInput value={job.design_fee ?? null} disabled={!editable} placeholder="0.00" onChange={v => patchJob({ design_fee: v })} /></label>
+        <label className="text-sm text-ink2 flex flex-col gap-1" title="What the designer is paid. Counted in the job's actual cost once the job has started (the estimate already includes design, so the budget doesn't change)">Design cost paid (before HST)<NumInput value={job.design_fee ?? null} disabled={!editable} placeholder="0.00" onChange={v => patchJob({ design_fee: v })} />
+          {mo && !mo.needsSetup && <PaymentPhotos photos={photosOf(mo)} link={{ for_design: true }} amount={Number(job.design_fee) || undefined} editable={editable} title="Add a photo of the cheque or bank draft paid to the designer" />}</label>
         <label className="text-sm text-ink2 flex flex-col gap-1">Invoice #<TextInput value={job.invoice_no ?? null} disabled={!editable} onChange={v => patchJob({ invoice_no: v || null })} /></label>
         <label className="text-sm text-ink2 flex flex-col gap-1">Client phone<TextInput value={job.client_phone ?? null} disabled={!editable} onChange={v => patchJob({ client_phone: v || null })} /></label>
         <label className="text-sm text-ink2 flex flex-col gap-1">Client email<TextInput value={job.client_email ?? null} disabled={!editable} onChange={v => patchJob({ client_email: v || null })} /></label>
@@ -63,7 +61,6 @@ export function ClientPaymentsPanel({ job, contractTotal, rate, editable, patchJ
   /** HST part of a payment: none on cash when the cash part was agreed without HST. */
   const hstFor = (amount: unknown, method: string) => (noHst && method === 'cash' ? 0 : hstOf(amount, rate));
   const pct = r2(rate * 100);
-  const filesFor = (id: string) => m.files.filter(f => f.payment_id === id);
   const can = editable && !mo.needsSetup;
   return (
     <div className="card space-y-3">
@@ -73,6 +70,7 @@ export function ClientPaymentsPanel({ job, contractTotal, rate, editable, patchJ
       </>} />
       {mo.needsSetup && <div className="text-sm text-warn">{SETUP}</div>}
       {mo.error && <div className="text-sm text-bad">{mo.error}</div>}
+      {mo.busy && <div className="text-sm text-ink2">{mo.busy}</div>}
       {open && <>
         <div className="flex flex-wrap items-end gap-4 text-sm text-ink2">
           <label className="flex flex-col gap-1">Agreed in cash (before HST)
@@ -94,7 +92,7 @@ export function ClientPaymentsPanel({ job, contractTotal, rate, editable, patchJ
           <Stat l="HST collected" v={money(b.hstCollected)} sub={`of ${money(b.hstTotal)} HST on the price`} />
         </div>
         {pays.length > 0 ? <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead><tr className="text-left text-muted"><th className="py-1 pr-2">Date</th><th className="pr-2">Received (incl. HST)</th><th className="pr-2">HST part</th><th className="pr-2">Method</th><th className="pr-2">For</th><th className="pr-2">Cheque / ref / receipt #</th><th className="pr-2">Note</th><th className="pr-2">Receipt</th><th /></tr></thead>
+          <thead><tr className="text-left text-muted"><th className="py-1 pr-2">Date</th><th className="pr-2">Received (incl. HST)</th><th className="pr-2">HST part</th><th className="pr-2">Method</th><th className="pr-2">For</th><th className="pr-2">Cheque / ref / receipt #</th><th className="pr-2">Note</th><th className="pr-2">Cheque / draft photos</th><th /></tr></thead>
           <tbody>{pays.map(p => (
             <tr key={p.id} className={`border-t border-line ${p.method === 'cash' ? 'bg-warn-soft/50' : ''}`}>
               <td className="py-1 pr-2"><input type="date" className="input w-36" disabled={!can} value={p.date || ''} onChange={e => api.patchPayment(p.id, { date: e.target.value || today() })} /></td>
@@ -104,11 +102,11 @@ export function ClientPaymentsPanel({ job, contractTotal, rate, editable, patchJ
               <td className="pr-2"><select className="input w-36" disabled={!can} value={p.kind} onChange={e => api.patchPayment(p.id, { kind: e.target.value as PayKind })}>{PAY_KINDS.map(k => <option key={k.id} value={k.id}>{k.label}</option>)}</select></td>
               <td className="pr-2"><TextInput className="w-32" value={p.ref} disabled={!can} onChange={v => api.patchPayment(p.id, { ref: v || null })} /></td>
               <td className="pr-2"><TextInput className="w-40" value={p.note} disabled={!can} onChange={v => api.patchPayment(p.id, { note: v || null })} /></td>
-              <td className="pr-2"><Receipts files={filesFor(p.id)} editable={can} onAdd={f => api.attach(f, { payment_id: p.id }, Number(p.amount))} onView={api.view} /></td>
+              <td className="pr-2"><PaymentPhotos photos={photosOf(mo)} link={{ payment_id: p.id }} amount={Number(p.amount)} editable={can} /></td>
               <td className="text-right">{can && <button className="text-bad" title="Delete payment" onClick={() => confirm(`Delete the ${money(Number(p.amount))} payment of ${p.date}?`) && api.deletePayment(p.id)}>×</button>}</td>
             </tr>))}</tbody>
         </table></div> : !mo.needsSetup && <div className="text-sm text-muted">No payments yet. Add each amount received, with its date and how it was paid. Past payments can be added with their real date.</div>}
-        <div className="text-xs text-muted">Type what was received, HST included. The HST part is worked out at this job&apos;s {pct}% rate{noHst ? ', and is left at zero on cash payments' : ''}. Record each payment, with a receipt where there is one.</div>
+        <div className="text-xs text-muted">Type what was received, HST included. The HST part is worked out at this job&apos;s {pct}% rate{noHst ? ', and is left at zero on cash payments' : ''}. Record each payment, with a photo of the cheque, bank draft or receipt where there is one. On a phone, + Photo opens the camera.</div>
       </>}
     </div>
   );
@@ -131,6 +129,8 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
         {can && <button className="btn ml-auto" onClick={() => api.addInstaller()}>+ Installer</button>}
       </>} />
       {mo.needsSetup && <div className="text-sm text-warn">{SETUP}</div>}
+      {mo.error && <div className="text-sm text-bad">{mo.error}</div>}
+      {mo.busy && <div className="text-sm text-ink2">{mo.busy}</div>}
       {open && <>
         {m.installers.map(ins => {
           const pays = m.instPays.filter(p => p.installer_id === ins.id).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
@@ -162,7 +162,7 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
                 <span className={b.left < -0.005 ? 'text-bad' : ''}>Left to pay <b>{money(b.left)}</b>{b.left < -0.005 ? ' · paid more than agreed' : ''}</span>
                 {b.hst > 0 && <span className="text-muted">HST paid {money(b.hst)}</span>}
               </div>
-              {pays.length > 0 && <table className="w-full text-sm max-w-5xl"><thead><tr className="text-left text-muted text-xs"><th className="pr-2">Date</th><th className="pr-2">Paid</th><th className="pr-2">HST part</th><th className="pr-2">Method</th><th className="pr-2">Cheque / ref / invoice #</th><th className="pr-2">Note</th><th className="pr-2">Receipt</th><th /></tr></thead>
+              {pays.length > 0 && <table className="w-full text-sm max-w-5xl"><thead><tr className="text-left text-muted text-xs"><th className="pr-2">Date</th><th className="pr-2">Paid</th><th className="pr-2">HST part</th><th className="pr-2">Method</th><th className="pr-2">Cheque / ref / invoice #</th><th className="pr-2">Note</th><th className="pr-2">Cheque / draft photos</th><th /></tr></thead>
                 <tbody>{pays.map(p => (
                   <tr key={p.id} className={`border-t border-line ${p.method === 'cash' ? 'bg-warn-soft/50' : ''}`}>
                     <td className="py-1 pr-2"><input type="date" className="input w-36" disabled={!can} value={p.date || ''} onChange={e => api.patchInstPay(p.id, { date: e.target.value || today() })} /></td>
@@ -171,7 +171,7 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
                     <td className="pr-2"><MethodSelect value={p.method} disabled={!can} onChange={method => api.patchInstPay(p.id, { method })} /></td>
                     <td className="pr-2"><TextInput className="w-32" value={p.ref} disabled={!can} onChange={v => api.patchInstPay(p.id, { ref: v || null })} /></td>
                     <td className="pr-2"><TextInput className="w-40" value={p.note} disabled={!can} onChange={v => api.patchInstPay(p.id, { note: v || null })} /></td>
-                    <td className="pr-2"><Receipts files={m.files.filter(f => f.installer_payment_id === p.id)} editable={can} onAdd={f => api.attach(f, { installer_payment_id: p.id }, Number(p.amount))} onView={api.view} /></td>
+                    <td className="pr-2"><PaymentPhotos photos={photosOf(mo)} link={{ installer_payment_id: p.id }} amount={Number(p.amount)} editable={can} /></td>
                     <td className="text-right">{can && <button className="text-bad" title="Delete payment" onClick={() => confirm(`Delete the ${money(Number(p.amount))} payment of ${p.date}?`) && api.deleteInstPay(p.id)}>×</button>}</td>
                   </tr>))}</tbody></table>}
               {can && <button className="btn-sm" onClick={() => api.addInstPay(ins.id)}>+ Payment to {ins.name || 'installer'}</button>}

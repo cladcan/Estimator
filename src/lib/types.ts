@@ -104,6 +104,8 @@ export type Attachment = {
   created_at: string; created_by: string | null;
   /** Set when this file is the receipt for a client payment or an installer payment. */
   payment_id?: string | null; installer_payment_id?: string | null;
+  /** A photo of the design cost payment (jobs.design_fee). */
+  for_design?: boolean;
 };
 
 export type PayMethod = 'cash' | 'cheque' | 'etransfer' | 'card' | 'other';

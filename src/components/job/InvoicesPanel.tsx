@@ -20,8 +20,8 @@ export default function InvoicesPanel({ jobId, costs, lines, editable }: { jobId
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('attachments').select('*').eq('job_id', jobId).order('date', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false });
     if (error) { setMsg(/relation|does not exist|schema cache/i.test(error.message) ? 'Invoice storage is not set up yet: run supabase/add-invoices.sql in Supabase.' : error.message); setRows([]); return; }
-    // Receipts for client and installer payments are shown with those payments.
-    setRows((data as Attachment[]).filter(a => !a.payment_id && !a.installer_payment_id));
+    // Photos kept with a payment, a cost or the design cost are shown there.
+    setRows((data as Attachment[]).filter(a => !a.payment_id && !a.installer_payment_id && !a.for_design && a.source !== 'payment-photo'));
   }, [jobId]);
   useEffect(() => { load(); }, [load]);
 
