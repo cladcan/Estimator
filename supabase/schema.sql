@@ -324,7 +324,7 @@ end $$;
 
 -- ───────── Home page totals (computed in the database) ─────────
 alter table jobs add column if not exists design_fee numeric;
--- The outsourced design fee (jobs.design_fee, add-design-fee.sql) counts in both the budget and the actual cost of a started job.
+-- What the designer is paid (jobs.design_fee, add-design-fee.sql) counts in the actual cost of a started job. It is not added to the budget: the estimate already includes design.
 create or replace view job_totals with (security_invoker = true) as
 with live_lines as (
   select l.*, s.act_override, s.proj_off from lines l join sections s on s.id = l.section_id
@@ -339,7 +339,7 @@ sec as (
   from live_lines l group by l.job_id, l.section_id
 )
 select j.id, j.ref, j.name, j.client, j.estimate_no, j.scope, j.started, j.quoted, j.contract,
-  case when j.started is not null then coalesce(sum(sec.bud),0) + coalesce(j.design_fee,0) else coalesce(sum(sec.est),0) end as budget,
+  case when j.started is not null then coalesce(sum(sec.bud),0) else coalesce(sum(sec.est),0) end as budget,
   case when j.started is not null then coalesce(sum(coalesce(sec.act_override, sec.act)),0) + coalesce(j.design_fee,0) else 0 end as actual,
   j.contract + coalesce((select sum(price) from change_orders c where c.job_id = j.id and c.issued is not null and c.type = 'client'),0) as contract_total
 from jobs j left join sec on sec.job_id = j.id group by j.id;

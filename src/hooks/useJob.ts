@@ -85,8 +85,9 @@ export function useJob(id: string, st: Settings) {
     }
     let budget = 0, actual = 0;
     for (const s of d.sections) { if (!countsInProject({ co_id: null } as Line, s, d.cos)) continue; const t = secTotals.get(s.id)!; budget += t.budget; actual += t.actual; }
-    // An outsourced designer's fee counts in the budget and the actual cost once the job has started (as in the job_totals view).
-    const fee = d.job.started ? Number(d.job.design_fee || 0) : 0; budget += fee; actual += fee;
+    // What the designer is paid counts in the actual cost once the job has started (as in the job_totals view).
+    // It is not added to the budget: design is already part of the estimate.
+    if (d.job.started) actual += Number(d.job.design_fee || 0);
     const coPrice = d.cos.filter(c => c.issued && c.type === 'client').reduce((a, c) => a + Number(c.price || 0), 0);
     return { est, act, pr, secTotals, budget: r2(budget), actual: r2(actual), coPrice, contractTotal: Number(d.job.contract || 0) + coPrice };
   }, [d, st]);

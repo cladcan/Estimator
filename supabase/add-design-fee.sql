@@ -1,7 +1,8 @@
--- What an outsourced designer is paid for a project, counted in the job's cost.
+-- What the designer (in-house or outsourced) is paid for a project, counted in the job's actual cost.
 -- Paste into Supabase → SQL Editor → Run. Safe to run more than once. Nothing already entered changes.
 -- Run add-designer.sql first if you have not yet (it adds jobs.designer and jobs.designer_external).
---   jobs.design_fee  the outside designer's fee, before HST. Added to the job's budget and actual cost once the job has started.
+--   jobs.design_fee  what the designer is paid, before HST. Added to the job's actual cost once the job has started.
+--                    Not added to the budget: design is already part of the estimate.
 alter table jobs add column if not exists designer text;
 alter table jobs add column if not exists designer_external boolean not null default false;
 alter table jobs add column if not exists design_fee numeric;
@@ -19,7 +20,7 @@ sec as (
   from live_lines l group by l.job_id, l.section_id
 )
 select j.id, j.ref, j.name, j.client, j.estimate_no, j.scope, j.started, j.quoted, j.contract,
-  case when j.started is not null then coalesce(sum(sec.bud),0) + coalesce(j.design_fee,0) else coalesce(sum(sec.est),0) end as budget,
+  case when j.started is not null then coalesce(sum(sec.bud),0) else coalesce(sum(sec.est),0) end as budget,
   case when j.started is not null then coalesce(sum(coalesce(sec.act_override, sec.act)),0) + coalesce(j.design_fee,0) else 0 end as actual,
   j.contract + coalesce((select sum(price) from change_orders c where c.job_id = j.id and c.issued is not null and c.type = 'client'),0) as contract_total
 from jobs j left join sec on sec.job_id = j.id group by j.id;

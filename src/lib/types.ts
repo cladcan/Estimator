@@ -50,7 +50,7 @@ export type Job = {
   site_address?: string | null; site_supervisor?: string | null; invoice_no?: string | null;
   /** Who designed the project; designer_external = true when the design was outsourced (in-house is the usual case). */
   designer?: string | null; designer_external?: boolean | null;
-  /** What an outsourced designer is paid, before HST. Counted in the budget and actual cost of a started job. */
+  /** What the designer (in-house or outsourced) is paid, before HST. Counted in the actual cost of a started job, not the budget. */
   design_fee?: number | null;
   client_phone?: string | null; client_email?: string | null; record_notes?: string | null;
 };
