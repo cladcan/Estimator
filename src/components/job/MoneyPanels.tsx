@@ -113,7 +113,7 @@ export function ClientPaymentsPanel({ job, contractTotal, rate, editable, patchJ
 }
 
 // ───── Installers ─────
-export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostIds }: { rate: number; editable: boolean; money: Money; costs: Cost[]; receiptCostIds: Set<string> }) {
+export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostIds, installLabour = 0 }: { rate: number; editable: boolean; money: Money; costs: Cost[]; receiptCostIds: Set<string>; installLabour?: number }) {
   const [open, setOpen] = useState(true);
   const { m, api } = mo;
   const can = editable && !mo.needsSetup;
@@ -183,7 +183,8 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
           Cash paid out on this job: <b>{money(r2(totals.paidCash + cashCostTotal))}</b> ({money(totals.paidCash)} to installers, {money(cashCostTotal)} in costs marked cash)
           {noReceipt + instCashNoReceipt > 0 && <span className="text-warn"> · {noReceipt + instCashNoReceipt} cash payment{noReceipt + instCashNoReceipt > 1 ? 's' : ''} with no receipt on file</span>}
         </div>}
-        <div className="text-xs text-muted">This is the record of what was agreed with and paid to each installer. The installation cost against the budget still comes from the job&apos;s install lines and their costs. HST is counted on a payment only when the installer has an HST #.</div>
+        {totals.paid > 0 && installLabour > 0 && <div className="text-sm text-warn">The install sections also have {money(installLabour)} of labour entered. Payments to installers now count in the actual cost by themselves, so if that labour is the same money paid to these installers, remove it from the install lines so it is not counted twice.</div>}
+        <div className="text-xs text-muted">Every payment to an installer counts in the job&apos;s actual cost, before HST. Don&apos;t also enter it as a cost on an install line. HST is counted on a payment only when the installer has an HST #.</div>
       </>}
     </div>
   );

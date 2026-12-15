@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { coLabel, coSummary, money, newId, r2, slug, taxRate } from '@/lib/calc';
+import { coLabel, coSummary, money, newId, paidOutside, r2, slug, taxRate } from '@/lib/calc';
 import { unitPrice, ROLE_ORDER } from '@/lib/catalog';
 import { INSTALL_KINDS, SCOPES, type CatalogItem, type LibItem, type LibraryEntry, type Line, type Section } from '@/lib/types';
 import { useApp } from '@/components/AuthGate';
@@ -162,7 +162,20 @@ export default function JobPage() {
   const scopeLabel = SCOPES.find(s => s.id === job.scope)?.label || '';
   const budgetNow = started ? calc.budget : calc.pr.P;
   const marginBase = started ? calc.contractTotal : calc.pr.Q;
-  const usedPct = budgetNow ? calc.actual / budgetNow * 100 : 0;
+  // Actual cost: cost entries and line actuals (with the design cost, from useJob), plus what was paid to installers
+  // and paid invoices not matched to a cost entry, all before HST. Counted once the job has started.
+  const outside = paidOutside(money$.m.instPays, money$.m.invoices);
+  const actual = started ? r2(calc.actual + outside.total) : calc.actual;
+  const design = started ? Number(job.design_fee || 0) : 0;
+  const onLines = r2(calc.actual - design);
+  const actualParts = started ? [
+    onLines && `${money(tx(onLines), 0)} costs`, outside.installers && `${money(tx(outside.installers), 0)} installers`,
+    design && `${money(tx(design), 0)} design`, outside.invoices && `${money(tx(outside.invoices), 0)} paid invoices`,
+  ].filter(Boolean) as string[] : [];
+  // Labour entered on install sections: if those are the same installer payments, they would count twice.
+  const installLabour = r2(d.lines.filter(l => l.kind === 'item' && l.type === 'Labour' && INSTALL_KINDS.includes((d.sections.find(s => s.id === l.section_id)?.lib || '').toLowerCase()))
+    .reduce((a, l) => a + (calc.act.get(l.id)?.amount ?? 0), 0));
+  const usedPct = budgetNow ? actual / budgetNow * 100 : 0;
   const coName = openCO ? coLabel(d.cos, openCO.id) : '';
   const stage = !started ? { t: 'Estimating', c: 'badge-blue' } : openCO ? { t: `${coName} open`, c: 'badge-violet' } : { t: 'Project', c: 'badge-green' };
   const startedBy = personName(job.started_by);
@@ -259,9 +272,9 @@ export default function JobPage() {
       {/* Money at a glance */}
       <div className="kpi-grid grid grid-cols-2 xl:grid-cols-4 gap-3">
         {tile(started ? 'Budget · fixed' : 'Budget · estimated', budgetNow, 'text-ink', undefined, undefined, Wallet, 'blue')}
-        {tile('Actual cost to date', calc.actual, 'text-ink', budgetNow ? `${usedPct.toFixed(0)}% of the budget used` : '', budgetNow ? usedPct : undefined, Receipt, 'violet')}
-        {tile('Budget left', budgetNow - calc.actual, budgetNow - calc.actual < 0 ? 'text-bad' : 'text-ok', calc.actual ? (usedPct > 100 ? 'Over budget' : 'Budget less actual') : 'No costs entered yet', undefined, PiggyBank, 'amber')}
-        {tile(started ? 'Margin on contract' : 'Margin on budget', marginBase - budgetNow, marginBase - budgetNow < 0 ? 'text-bad' : 'text-ok', marginBase ? `${((marginBase - budgetNow) / marginBase * 100).toFixed(0)}% margin${started ? ` · ${money(tx(marginBase - calc.actual))} on actual` : ''}` : '', undefined, TrendingUp, 'green')}
+        {tile('Actual cost to date', actual, 'text-ink', <>{budgetNow ? `${usedPct.toFixed(0)}% of the budget used` : ''}{actualParts.length > 1 && <span className="block">{actualParts.join(' · ')}</span>}</>, budgetNow ? usedPct : undefined, Receipt, 'violet')}
+        {tile('Budget left', budgetNow - actual, budgetNow - actual < 0 ? 'text-bad' : 'text-ok', actual ? (usedPct > 100 ? 'Over budget' : 'Budget less actual') : 'No costs entered yet', undefined, PiggyBank, 'amber')}
+        {tile(started ? 'Margin on contract' : 'Margin on budget', marginBase - budgetNow, marginBase - budgetNow < 0 ? 'text-bad' : 'text-ok', marginBase ? `${((marginBase - budgetNow) / marginBase * 100).toFixed(0)}% margin${started ? ` · ${money(tx(marginBase - actual))} on actual` : ''}` : '', undefined, TrendingUp, 'green')}
       </div>
 
       {/* Sections toolbar */}
@@ -281,7 +294,7 @@ export default function JobPage() {
       {started && <>
         <ProjectRecordPanel job={job} editable={editable} patchJob={api.patchJob} money={money$} />
         <ClientPaymentsPanel job={job} contractTotal={calc.contractTotal} rate={rate} editable={editable} patchJob={api.patchJob} money={money$} />
-        <InstallersPanel rate={rate} editable={editable} money={money$} costs={d.costs} receiptCostIds={money$.receiptCostIds} />
+        <InstallersPanel rate={rate} editable={editable} money={money$} costs={d.costs} receiptCostIds={money$.receiptCostIds} installLabour={installLabour} />
       </>}
       <InvoicesPanel job={job} contractTotal={started ? calc.contractTotal : 0} rate={rate} editable={editable} money={money$} costs={d.costs} lines={d.lines} />
       <PricingPanel v={v} />
