@@ -2,7 +2,7 @@
 // Money in and out of one job: client payments, installers, payments to installers, and which
 // payments and costs have a receipt on file. Kept apart from useJob so a database that has not
 // run supabase/add-payments.sql yet still opens every job.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { newId } from '@/lib/calc';
 import type { Attachment, Installer, InstallerPayment, Payment } from '@/lib/types';
@@ -11,6 +11,7 @@ export type MoneyData = { payments: Payment[]; installers: Installer[]; instPays
 const EMPTY: MoneyData = { payments: [], installers: [], instPays: [], files: [] };
 const BUCKET = 'invoices';
 const safeName = (n: string) => n.replace(/[^\w.\- ]+/g, '_').slice(-120) || 'file';
+export type PhotoLink = { payment_id?: string; installer_payment_id?: string; cost_id?: string; for_design?: boolean };
 const missing = (m: string) => /relation|does not exist|schema cache|column/i.test(m);
 
 export function useMoney(jobId: string) {
@@ -18,6 +19,9 @@ export function useMoney(jobId: string) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [busy, setBusy] = useState('');
+  /** Short-lived links to show each photo as a thumbnail, by attachment id. */
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     const [p, i, ip, f] = await Promise.all([
@@ -46,35 +50,58 @@ export function useMoney(jobId: string) {
     const { error } = await q; if (error) { setError(error.message); await load(); } else setError('');
   }, [load]);
 
+  // Payments are deleted with their photos: the records go by cascade, the files are removed here.
+  const mRef = useRef(m);
+  useEffect(() => { mRef.current = m; }, [m]);
+  const dropFiles = useCallback(async (pick: (f: Attachment) => boolean) => {
+    const paths = mRef.current.files.filter(pick).map(f => f.path);
+    if (paths.length) await supabase.storage.from(BUCKET).remove(paths);
+  }, []);
+
   const api = useMemo(() => ({
     addPayment: (p: Partial<Payment>) => {
       const row: Payment = { id: newId('pay'), job_id: jobId, date: new Date().toISOString().slice(0, 10), amount: 0, hst: 0, method: 'etransfer', kind: 'progress', ref: null, note: null, ...p };
       setM(x => ({ ...x, payments: [...x.payments, row] })); return write(supabase.from('payments').insert(row));
     },
     patchPayment: (id: string, p: Partial<Payment>) => { setM(x => ({ ...x, payments: x.payments.map(r => r.id === id ? { ...r, ...p } : r) })); return write(supabase.from('payments').update(p).eq('id', id)); },
-    deletePayment: (id: string) => { setM(x => ({ ...x, payments: x.payments.filter(r => r.id !== id) })); return write(supabase.from('payments').delete().eq('id', id)); },
+    deletePayment: async (id: string) => { await dropFiles(f => f.payment_id === id); setM(x => ({ ...x, payments: x.payments.filter(r => r.id !== id) })); return write(supabase.from('payments').delete().eq('id', id)); },
     addInstaller: () => {
       const row: Installer = { id: newId('ins'), job_id: jobId, pos: Date.now(), name: '', company: null, phone: null, email: null, hst_no: null, wsib: null, agreed: null, agreed_tax_in: false, basis: null, start_date: null, end_date: null, note: null };
       setM(x => ({ ...x, installers: [...x.installers, row] })); return write(supabase.from('installers').insert(row));
     },
     patchInstaller: (id: string, p: Partial<Installer>) => { setM(x => ({ ...x, installers: x.installers.map(r => r.id === id ? { ...r, ...p } : r) })); return write(supabase.from('installers').update(p).eq('id', id)); },
-    deleteInstaller: (id: string) => { setM(x => ({ ...x, installers: x.installers.filter(r => r.id !== id), instPays: x.instPays.filter(r => r.installer_id !== id) })); return write(supabase.from('installers').delete().eq('id', id)); },
+    deleteInstaller: async (id: string) => { const ids = new Set(mRef.current.instPays.filter(p => p.installer_id === id).map(p => p.id)); await dropFiles(f => !!f.installer_payment_id && ids.has(f.installer_payment_id)); setM(x => ({ ...x, installers: x.installers.filter(r => r.id !== id), instPays: x.instPays.filter(r => r.installer_id !== id) })); return write(supabase.from('installers').delete().eq('id', id)); },
     addInstPay: (installer_id: string, p: Partial<InstallerPayment> = {}) => {
       const row: InstallerPayment = { id: newId('ip'), job_id: jobId, installer_id, date: new Date().toISOString().slice(0, 10), amount: 0, hst: 0, method: 'etransfer', ref: null, note: null, ...p };
       setM(x => ({ ...x, instPays: [...x.instPays, row] })); return write(supabase.from('installer_payments').insert(row));
     },
     patchInstPay: (id: string, p: Partial<InstallerPayment>) => { setM(x => ({ ...x, instPays: x.instPays.map(r => r.id === id ? { ...r, ...p } : r) })); return write(supabase.from('installer_payments').update(p).eq('id', id)); },
-    deleteInstPay: (id: string) => { setM(x => ({ ...x, instPays: x.instPays.filter(r => r.id !== id) })); return write(supabase.from('installer_payments').delete().eq('id', id)); },
+    deleteInstPay: async (id: string) => { await dropFiles(f => f.installer_payment_id === id); setM(x => ({ ...x, instPays: x.instPays.filter(r => r.id !== id) })); return write(supabase.from('installer_payments').delete().eq('id', id)); },
 
-    /** Keep a receipt photo or PDF with a client payment or an installer payment. */
-    attach: async (file: File, link: { payment_id?: string; installer_payment_id?: string }, amount?: number) => {
-      const id = newId('a'); const path = `${jobId}/${id}-${safeName(file.name)}`;
-      const up = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type || undefined });
-      if (up.error) { setError(`Upload failed: ${up.error.message}`); return; }
-      const row = { id, job_id: jobId, cost_id: null, path, name: file.name, mime: file.type || null, size: file.size, date: new Date().toISOString().slice(0, 10), amount: amount ?? null, source: 'upload', ...link };
-      const { error } = await supabase.from('attachments').insert(row);
-      if (error) { await supabase.storage.from(BUCKET).remove([path]); setError(`Upload failed: ${error.message}`); return; }
-      await load();
+    /** Keep photos (cheque, bank draft, receipt) or PDFs with a client payment, an installer payment, a cost or the design cost. */
+    attach: async (files: FileList | File[], link: PhotoLink, amount?: number) => {
+      const list = Array.from(files); if (!list.length) return;
+      for (const [i, raw] of list.entries()) {
+        setBusy(list.length > 1 ? `Uploading photo ${i + 1} of ${list.length}…` : 'Uploading photo…');
+        const file = await shrinkImage(raw);
+        const id = newId('a'); const path = `${jobId}/${id}-${safeName(file.name)}`;
+        const up = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type || undefined });
+        if (up.error) { setBusy(''); setError(`Upload failed: ${up.error.message}`); return; }
+        const row = { id, job_id: jobId, cost_id: null, path, name: file.name, mime: file.type || null, size: file.size, date: new Date().toISOString().slice(0, 10), amount: amount ?? null, source: 'payment-photo', ...link };
+        const { error } = await supabase.from('attachments').insert(row);
+        if (error) {
+          await supabase.storage.from(BUCKET).remove([path]); setBusy('');
+          setError(link.for_design && missing(error.message) ? 'Design cost photos are not set up yet: run supabase/add-payment-photos.sql in Supabase.' : `Upload failed: ${error.message}`); return;
+        }
+      }
+      setBusy(''); setError(''); await load();
+    },
+    /** Delete a photo for good: the file and its record. */
+    removeFile: async (a: Attachment) => {
+      setM(x => ({ ...x, files: x.files.filter(f => f.id !== a.id) }));
+      const s = await supabase.storage.from(BUCKET).remove([a.path]);
+      if (s.error) { setError(`Could not delete ${a.name}: ${s.error.message}`); await load(); return; }
+      return write(supabase.from('attachments').delete().eq('id', a.id));
     },
     view: async (a: Attachment) => {
       const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(a.path, 300);
@@ -82,9 +109,40 @@ export function useMoney(jobId: string) {
       window.open(data.signedUrl, '_blank', 'noopener');
     },
     reload: load,
-  }), [jobId, write, load]);
+  }), [jobId, write, load, dropFiles]);
+
+  useEffect(() => {
+    const need = m.files.filter(f => isImage(f) && !thumbs[f.id]);
+    if (!need.length) return;
+    let live = true;
+    supabase.storage.from(BUCKET).createSignedUrls(need.map(f => f.path), 3600).then(({ data }) => {
+      if (!live || !data) return;
+      const add: Record<string, string> = {};
+      data.forEach((d, i) => { if (d.signedUrl) add[need[i].id] = d.signedUrl; });
+      setThumbs(t => ({ ...t, ...add }));
+    });
+    return () => { live = false; };
+  }, [m.files, thumbs]);
 
   const receiptCostIds = useMemo(() => new Set(m.files.map(f => f.cost_id).filter(Boolean) as string[]), [m.files]);
-  return { m, loaded, error, needsSetup, api, receiptCostIds };
+  return { m, loaded, error, needsSetup, api, receiptCostIds, thumbs, busy };
 }
 export type MoneyApi = ReturnType<typeof useMoney>['api'];
+export type Photos = { files: Attachment[]; thumbs: Record<string, string>; busy: string; api: MoneyApi };
+
+export const isImage = (a: Pick<Attachment, 'mime' | 'name'>) => (a.mime ? a.mime.startsWith('image/') : /\.(jpe?g|png|webp|gif|heic)$/i.test(a.name));
+
+/** Phone photos are often 4–12 MB. Scale them to at most 2400 px on the long side (a cheque stays easy to read) and save as JPEG. */
+async function shrinkImage(file: File): Promise<File> {
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) || typeof createImageBitmap === 'undefined') return file;
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const max = 2400, k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (k === 1 && file.size < 1.5e6) { bmp.close(); return file; }
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+    const blob = await new Promise<Blob | null>(r => c.toBlob(r, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch { return file; }
+}

@@ -144,7 +144,7 @@ export default function JobPage() {
     {canEditLib && <button className="btn-sm" onClick={() => saveAsLibrary(sec)}>Save as a section button</button>}
   </> : null;
 
-  const v: JobView = { d, calc, api, st, editable, mode, tx, openCO, libButtons, foldCmd, onlyLeft, receiptCostIds: money$.receiptCostIds };
+  const v: JobView = { d, calc, api, st, editable, mode, tx, openCO, libButtons, foldCmd, onlyLeft, receiptCostIds: money$.receiptCostIds, photos: { files: money$.m.files, thumbs: money$.thumbs, busy: money$.busy, api: money$.api } };
   const ticked = d.lines.filter(l => l.kind === 'todo' && l.done);
   const visibleLib = library.filter(e => !(hideInstall && INSTALL_KINDS.includes(e.id.toLowerCase())));
   const sections = [...d.sections].sort((a, b) => a.pos - b.pos).filter(s => mode === 'project' || (!s.proj_only && !s.co_id));
@@ -279,7 +279,7 @@ export default function JobPage() {
 
       {started && <ChangeOrdersPanel v={v} onNew={async () => { await api.openCO(); setViewMode('project'); }} onIssue={() => setModal('issue')} />}
       {started && <>
-        <ProjectRecordPanel job={job} editable={editable} patchJob={api.patchJob} />
+        <ProjectRecordPanel job={job} editable={editable} patchJob={api.patchJob} money={money$} />
         <ClientPaymentsPanel job={job} contractTotal={calc.contractTotal} rate={rate} editable={editable} patchJob={api.patchJob} money={money$} />
         <InstallersPanel rate={rate} editable={editable} money={money$} costs={d.costs} receiptCostIds={money$.receiptCostIds} />
       </>}
