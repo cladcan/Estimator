@@ -50,6 +50,8 @@ export type Job = {
   site_address?: string | null; site_supervisor?: string | null; invoice_no?: string | null;
   /** Who designed the project; designer_external = true when the design was outsourced (in-house is the usual case). */
   designer?: string | null; designer_external?: boolean | null;
+  /** What an outsourced designer is paid, before HST. Counted in the budget and actual cost of a started job. */
+  design_fee?: number | null;
   client_phone?: string | null; client_email?: string | null; record_notes?: string | null;
 };
 export type ChangeOrder = { id: string; job_id: string; opened_at: string; issued: string | null; type: 'client' | 'internal' | null; price: number; note: string | null };
