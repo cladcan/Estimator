@@ -283,9 +283,9 @@ export default function JobPage() {
         <ClientPaymentsPanel job={job} contractTotal={calc.contractTotal} rate={rate} editable={editable} patchJob={api.patchJob} money={money$} />
         <InstallersPanel rate={rate} editable={editable} money={money$} costs={d.costs} receiptCostIds={money$.receiptCostIds} />
       </>}
+      <InvoicesPanel job={job} contractTotal={started ? calc.contractTotal : 0} rate={rate} editable={editable} money={money$} costs={d.costs} lines={d.lines} />
       <PricingPanel v={v} />
       <WavePanel v={v} library={library} />
-      <InvoicesPanel jobId={job.id} costs={d.costs} lines={d.lines} editable={editable} />
 
       <div className="space-y-3">
         {sections.map((s, i) => <SectionCard key={s.id} v={v} sec={s} num={i + 1} />)}
