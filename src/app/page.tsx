@@ -10,9 +10,11 @@ import { exportAll, importFile } from '@/lib/transfer';
 import { dayOf, inRange, isLimited, makeRange, matches, rangePhrase, type Range } from '@/lib/dashboard';
 import MoneySnapshot, { type MoneyData } from '@/components/MoneySnapshot';
 import DashFilter from '@/components/DashFilter';
+import ColumnFilters from '@/components/ColumnFilters';
+import { activeCols, passes, type ColFilters, type ColValues } from '@/lib/columnFilter';
 import ActivityLog, { type Entry } from '@/components/ActivityLog';
 import Kpi, { type Hue } from '@/components/Kpi';
-import { BadgeCheck, DollarSign, FilePlus2, FileText, Gauge, HardHat, PiggyBank, Receipt, TrendingUp, TriangleAlert, Trophy, Wallet, Plus, type LucideIcon } from 'lucide-react';
+import { BadgeCheck, DollarSign, SlidersHorizontal, FilePlus2, FileText, Gauge, HardHat, PiggyBank, Receipt, TrendingUp, TriangleAlert, Trophy, Wallet, Plus, type LucideIcon } from 'lucide-react';
 
 type Row = { id: string; ref: string | null; name: string; client: string | null; estimate_no: string | null; scope: string; started: string | null; quoted: number; budget: number; actual: number; contract_total: number };
 type Cat = { type: string; budget: number; actual: number };
@@ -50,6 +52,8 @@ export default function Home() {
   const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: 'newest', dir: -1 });
   const [tab, setTab] = useState<'all' | 'est' | 'proj'>('all');
   const [q, setQ] = useState('');
+  const [cf, setCf] = useState<ColFilters>({});
+  const [showCf, setShowCf] = useState(false);
   const [range, setRangeState] = useState<Range>(() => makeRange('all'));
   const [showNew, setShowNew] = useState(false);
   const [msg, setMsg] = useState('');
@@ -110,7 +114,18 @@ export default function Home() {
     if (money$) for (const x of [...money$.pays, ...money$.ips]) if (inRange(x.date, range)) s.add(x.job_id);
     return s;
   }, [found, costsR, money$, range, info]); // eslint-disable-line react-hooks/exhaustive-deps
-  const listed = useMemo(() => active ? found.filter(r => active.has(r.id)) : found, [found, active]);
+  /** What each row shows in its Signed … Left columns, for the column filters. Estimates have no dates or actuals. */
+  const colValues = (r: Row): ColValues => {
+    const j = info.get(r.id), b = Number(r.budget) || 0, a = Number(r.actual) || 0, s = !!r.started;
+    return { signed: s ? j?.contract_signed || null : null, start: s ? j?.start_date || null : null, closed: s ? j?.closed_date || null : null,
+      price: price(r), budget: b, actual: s ? a : null, spent: s && b ? a / b * 100 : null, left: s ? b - a : null };
+  };
+  const cfN = activeCols(cf).length;
+  /** The list: the search and dates, then the column filters. */
+  const listed = useMemo(() => {
+    const xs = active ? found.filter(r => active.has(r.id)) : found;
+    return cfN ? xs.filter(r => passes(colValues(r), cf)) : xs;
+  }, [found, active, cf, cfN, info]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const snap = useMemo(() => snapshot(found, info, range, costsR), [found, info, range, costsR]);
   const filtered = !!q.trim() || isLimited(range);
@@ -191,6 +206,7 @@ export default function Home() {
           <div className="seg-group" role="tablist" aria-label="Show">{([['all', 'All', listed.length], ['est', 'Estimates', estN], ['proj', 'Projects', projN]] as const).map(([k, l, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`seg ${tab === k ? 'seg-on' : ''}`}>{l} <span className="text-muted tabular ml-0.5">{n}</span></button>)}</div>
           <label className="text-sm text-ink2 flex items-center gap-1.5">Sort<select className="input w-auto py-1" value={SORTS.some(s => s[0] === sortVal) ? sortVal : ''} onChange={e => { const [k, d] = e.target.value.split(':'); setSort({ k: k as SortKey, dir: Number(d) as 1 | -1 }); }}>
             {!SORTS.some(s => s[0] === sortVal) && <option value="">By column</option>}{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <button className={`btn-sm gap-1 ${cfN ? 'btn-sm-on' : ''}`} aria-expanded={showCf} onClick={() => setShowCf(v => !v)}><SlidersHorizontal size={13} aria-hidden="true" />Filter columns{cfN ? ` · ${cfN}` : ''}</button>
           {active && <span className="text-xs text-muted">Jobs signed or added {rangePhrase(range)}, or with a cost or payment in it</span>}
           <Link href="/report" className="btn-sm ml-auto">Project report →</Link>
           {canEdit && pickedRows.length > 0 && <>
@@ -199,6 +215,7 @@ export default function Home() {
             <button className="btn text-bad!" onClick={() => setToDelete(pickedRows)}>Delete selected…</button>
           </>}
         </div>
+        {(showCf || cfN > 0) && <ColumnFilters value={cf} onChange={setCf} open={showCf} onOpen={() => setShowCf(true)} shown={shown.length} />}
         <table className="w-full">
           <thead className="border-b"><tr>
             {canEdit && <th className="th w-8">{pickable.length > 0 && <input type="checkbox" aria-label="Select all estimates" checked={pickable.every(r => picked.has(r.id))} onChange={e => setPicked(e.target.checked ? new Set(pickable.map(r => r.id)) : new Set())} />}</th>}
@@ -222,7 +239,7 @@ export default function Home() {
                   <button className="btn-sm" title={`Rename ${r.name}`} aria-label={`Rename ${r.name}`} onClick={() => setToRename(r)}>Rename</button>
                   {!r.started && <button className="btn-sm text-bad" title={`Delete ${r.name}`} aria-label={`Delete ${r.name}`} onClick={() => setToDelete([r])}>Delete</button>}</td>}
               </tr>); })}
-            {rows && !shown.length && <tr><td className="td p-6 text-muted" colSpan={showDates ? 12 : 9}>{filtered ? 'No jobs match the search and dates.' : 'No jobs here yet.'}</td></tr>}
+            {rows && !shown.length && <tr><td className="td p-6 text-muted" colSpan={showDates ? 12 : 9}>{filtered || cfN ? `No jobs match the ${[q.trim() && 'search', isLimited(range) && 'dates', cfN && 'column filters'].filter(Boolean).join(' and ')}.` : 'No jobs here yet.'}</td></tr>}
           </tbody>
         </table>
       </div>

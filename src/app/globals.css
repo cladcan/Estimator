@@ -88,6 +88,8 @@
   .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap disabled:opacity-50; background: var(--field); border: 1px solid var(--line-strong); box-shadow: var(--shadow-xs); color: var(--ink); }
   .btn-sm { @apply inline-flex items-center justify-center rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap disabled:opacity-50; background: var(--field); border: 1px solid var(--line-strong); color: var(--ink); }
   .btn-primary { @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap disabled:opacity-50; color: var(--primary-fg); background: linear-gradient(180deg, #3b7bf6, var(--primary)); border: 1px solid transparent; box-shadow: 0 1px 2px rgb(16 24 40 / 0.12), 0 6px 16px -8px rgb(30 79 214 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.16); }
+  .btn-sm-on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .col-filters { background: var(--sunk); }
   .btn-danger { color: var(--primary-fg) !important; background: var(--bad) !important; }
   .chip { @apply inline-flex items-center rounded-full px-3.5 py-1.5 text-[15px] font-medium whitespace-nowrap; background: var(--field); border: 1px solid var(--line-strong); color: var(--accent); }
   .btn-on { background: var(--accent-soft) !important; border-color: color-mix(in srgb, var(--accent) 35%, var(--line)) !important; color: var(--accent) !important; }
