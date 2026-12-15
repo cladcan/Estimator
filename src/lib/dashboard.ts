@@ -68,11 +68,11 @@ export function rangePhrase(r: Range): string {
 }
 
 /** The fields a job is found by. */
-export type Findable = { name: string; ref?: string | null; client?: string | null; site_address?: string | null; site_supervisor?: string | null; estimate_no?: string | null; invoice_no?: string | null };
+export type Findable = { name: string; ref?: string | null; client?: string | null; site_address?: string | null; site_supervisor?: string | null; designer?: string | null; estimate_no?: string | null; invoice_no?: string | null };
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-/** Every word typed must appear somewhere in the job's name, address, ref, client, supervisor, Wave # or invoice #. */
+/** Every word typed must appear somewhere in the job's name, address, ref, client, supervisor, designer, Wave # or invoice #. */
 export function matches(j: Findable, query: string): boolean {
   const words = norm(query).split(/\s+/).filter(Boolean); if (!words.length) return true;
-  const hay = norm([j.name, j.site_address, j.ref, j.client, j.site_supervisor, j.estimate_no && `#${j.estimate_no}`, j.invoice_no && `#${j.invoice_no}`].filter(Boolean).join(' · '));
+  const hay = norm([j.name, j.site_address, j.ref, j.client, j.site_supervisor, j.designer, j.estimate_no && `#${j.estimate_no}`, j.invoice_no && `#${j.invoice_no}`].filter(Boolean).join(' · '));
   return words.every(w => hay.includes(w));
 }

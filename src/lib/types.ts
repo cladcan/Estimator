@@ -48,6 +48,8 @@ export type Job = {
   contract_signed?: string | null; start_date?: string | null; closed_date?: string | null;
   /** The project record: site and client contact. */
   site_address?: string | null; site_supervisor?: string | null; invoice_no?: string | null;
+  /** Who designed the project; designer_external = true when the design was outsourced (in-house is the usual case). */
+  designer?: string | null; designer_external?: boolean | null;
   client_phone?: string | null; client_email?: string | null; record_notes?: string | null;
 };
 export type ChangeOrder = { id: string; job_id: string; opened_at: string; issued: string | null; type: 'client' | 'internal' | null; price: number; note: string | null };
