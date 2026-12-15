@@ -88,6 +88,8 @@ export default function Home() {
   const all = useMemo(() => rows || [], [rows]);
   /** The day that makes a job new: contract signed, or the day it was added. Imported refs don't follow time order. */
   const newDay = (r: Row) => info.get(r.id)?.contract_signed || dayOf(info.get(r.id)?.created_at) || '';
+  /** The list's order: a project by its contract signed date, an estimate by the day it was added. A project with no signed date has none. */
+  const sortDay = (r: Row) => (r.started ? info.get(r.id)?.contract_signed : dayOf(info.get(r.id)?.created_at)) || '';
   /** Jobs matching the search: the dashboard and the list both follow it. */
   const found = useMemo(() => all.filter(r => matches({ ...info.get(r.id), ...r }, q)), [all, info, q]);
   const foundIds = useMemo(() => new Set(found.map(r => r.id)), [found]);
@@ -121,7 +123,10 @@ export default function Home() {
     const byStage = (a: Row, b: Row) => (a.started ? 0 : 1) - (b.started ? 0 : 1) || a.name.localeCompare(b.name);
     const cmp = (a: Row, b: Row): number => {
       const { k, dir } = sort;
-      if (k === 'newest') return dir * newDay(a).localeCompare(newDay(b)) || a.name.localeCompare(b.name);
+      if (k === 'newest') {   // jobs with no date go last either way
+        const x = sortDay(a), y = sortDay(b);
+        return (x ? 0 : 1) - (y ? 0 : 1) || dir * x.localeCompare(y) || a.name.localeCompare(b.name);
+      }
       if (k === 'stage') return byStage(a, b);
       if (k === 'name') return dir * a.name.localeCompare(b.name);
       if (k === 'price') return dir * (price(a) - price(b)) || byStage(a, b);
