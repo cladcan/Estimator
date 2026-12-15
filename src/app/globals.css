@@ -197,6 +197,7 @@
   /* A full-width navy band behind the top of the page; the first cards float over its lower edge. */
   .hero { position: relative; isolation: isolate; --band: 300px; }
   .hero-job { --band: 205px; }
+  .hero-home { --band: 370px; }
   .hero::before { content: ""; position: absolute; z-index: -1; top: -16px; height: var(--band); left: -100vw; right: -100vw;
     background: radial-gradient(900px 300px at 85% 0, rgb(59 123 246 / 0.28), transparent 70%), linear-gradient(180deg, var(--navy), var(--navy-2)); }
   .hero-title { font-family: var(--display); font-size: 2.15rem; line-height: 1.1; font-weight: 600; color: #fff; letter-spacing: -0.005em; }
