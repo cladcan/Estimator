@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react';
 import { inRange, rangePhrase, type Range } from '@/lib/dashboard';
 import { supabase } from '@/lib/supabase';
-import { clientBalance, money, r2, toCsv } from '@/lib/calc';
+import { clientBalance, installerAgreed, money, r2, toCsv } from '@/lib/calc';
 import { PAY_KINDS, PAY_METHODS, COST_METHODS, type Installer, type InstallerPayment, type Job, type Payment, type Settings } from '@/lib/types';
 import Kpi from '@/components/Kpi';
 import { ArrowDownLeft, ArrowUpRight, CircleDollarSign, Lock } from 'lucide-react';
@@ -30,13 +30,14 @@ export default function MoneySnapshot({ jobs, jobInfo, data, range, st }: { jobs
     const sum = (xs: { amount: number }[]) => r2(xs.reduce((a, x) => a + Number(x.amount || 0), 0));
     const inR = pays.filter(p => inRange(p.date, range)), outR = ips.filter(p => inRange(p.date, range));
     let owing = 0, held = 0, jobsOwing = 0;
+    const rateOf = (id: string) => { const j = jobInfo.get(id); return j?.tax != null && j.tax >= 0 && j.tax < 1 ? Number(j.tax) : st.tax_pct / 100; };
     for (const r of jobs.filter(x => x.started)) {
-      const j = jobInfo.get(r.id); const rate = j?.tax != null && j.tax >= 0 && j.tax < 1 ? Number(j.tax) : st.tax_pct / 100;
+      const j = jobInfo.get(r.id); const rate = rateOf(r.id);
       const b = clientBalance(Number(r.contract_total), j?.cash_agreed, rate, j?.holdback_pct, pays.filter(p => p.job_id === r.id), !!j?.cash_no_hst);
       if (!(Number(r.contract_total) > 0)) continue;
       owing += Math.max(0, b.owing); held += b.holdbackHeld; if (b.owing > 0.005) jobsOwing++;
     }
-    const agreed = r2(ins.reduce((a, i) => a + Number(i.agreed || 0), 0)), paidInst = sum(ips);
+    const agreed = r2(ins.reduce((a, i) => a + installerAgreed(i, rateOf(i.job_id)).owed, 0)), paidInst = sum(ips);
     return {
       inR: sum(inR), inRCash: sum(inR.filter(p => p.method === 'cash')), inRCount: inR.length,
       owing: r2(owing), held: r2(held), jobsOwing,

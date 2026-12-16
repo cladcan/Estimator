@@ -110,6 +110,17 @@ test('installer balance', async () => {
   assert.deepEqual(b, { agreed: 5000, paid: 3000, paidCash: 2000, hst: 115.04, left: 2000 });
 });
 
+test('installer agreed amount: HST added unless it is included, none without an HST #', async () => {
+  const { installerAgreed, installerBalance } = await import('../src/lib/calc');
+  // 700 agreed before HST, paid one cheque of 791: nothing left to pay.
+  const a = installerAgreed({ agreed: 700, agreed_tax_in: false, hst_no: '12345 RT0001' }, 0.13);
+  assert.deepEqual(a, { typed: 700, pre: 700, hst: 91, owed: 791, charges: true });
+  assert.equal(installerBalance(a.owed, [{ amount: 791, hst: 91, method: 'cheque' }]).left, 0);
+  assert.deepEqual(installerAgreed({ agreed: 791, agreed_tax_in: true, hst_no: '12345' }, 0.13), { typed: 791, pre: 700, hst: 91, owed: 791, charges: true });
+  assert.deepEqual(installerAgreed({ agreed: 700, agreed_tax_in: false, hst_no: null }, 0.13), { typed: 700, pre: 700, hst: 0, owed: 700, charges: false });
+  assert.deepEqual(installerAgreed({ agreed: 700, agreed_tax_in: false, hst_no: '  ' }, 0.13).owed, 700);
+});
+
 test('CSV cells are quoted when needed', async () => {
   const { toCsv } = await import('../src/lib/calc');
   assert.equal(toCsv([['a', 'b,c', 'say "hi"', null, 5]]), 'a,"b,c","say ""hi""",,5');
