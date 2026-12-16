@@ -1,6 +1,7 @@
 'use client';
 // One row per project, shaped like the tracking sheet: address, supervisor, invoice, contract
 // date and amount, change orders, actual cost, actual start, days waiting, payments, closing.
+import Breadcrumb from '@/components/Breadcrumb';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
@@ -79,7 +80,7 @@ export default function Report() {
   const sub = 'th border-l border-line';
   return (
     <div className="space-y-4">
-      <section className="hero hero-slim"><div className="hero-head"><h1 className="hero-title">Project report</h1><p className="hero-sub">Every project with its key dates, supervisor and money</p></div></section>
+      <section className="hero hero-slim"><div className="hero-head space-y-2 pt-1"><Breadcrumb items={[{ label: 'Report' }]} /><div><h1 className="hero-title">Project report</h1><p className="hero-sub">Every project with its key dates, supervisor and money</p></div></div></section>
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-auto" />
         <div className="seg-group" role="tablist" aria-label="Show">{STATUS.map(s => <button key={s.id} role="tab" aria-selected={status === s.id} onClick={() => setStatus(s.id)} className={`seg ${status === s.id ? 'seg-on' : ''}`}>{s.label}</button>)}</div>

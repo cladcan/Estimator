@@ -208,6 +208,14 @@
   .hero-head .text-muted, .hero-head .text-ink2 { color: var(--on-navy-muted) !important; }
   .hero-head .text-accent { color: #9cc0ff !important; }
   .hero-back { color: #9cc0ff; } .hero-back:hover { color: #fff; }
+  /* Breadcrumb on the navy band: Jobs › Projects › 25 Parkette Pl */
+  .crumbs { font-size: 13px; }
+  .crumb-link { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; color: #c3cee6; background: rgb(255 255 255 / 0.06); border: 1px solid rgb(255 255 255 / 0.12); transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease; }
+  .crumb-link:hover { background: rgb(255 255 255 / 0.14); border-color: rgb(255 255 255 / 0.24); color: #fff; }
+  .crumb-link:focus-visible { outline: 2px solid #9cc0ff; outline-offset: 2px; }
+  .crumb-sep { color: rgb(195 206 230 / 0.5); flex-shrink: 0; }
+  .crumb-mid { color: #c3cee6; padding: 3px 4px; }
+  .crumb-current { color: #fff; font-weight: 500; padding: 3px 4px; max-width: 40ch; }
   .hero-head .btn { background: rgb(255 255 255 / 0.08); color: var(--on-navy); border-color: rgb(255 255 255 / 0.18); box-shadow: none; }
   @media (hover: hover) and (pointer: fine) { .hero-head .btn:hover:not(:disabled) { background: rgb(255 255 255 / 0.14); border-color: rgb(255 255 255 / 0.3); } }
   .hero-head .badge { border-color: transparent; }

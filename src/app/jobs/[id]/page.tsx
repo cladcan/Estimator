@@ -19,7 +19,7 @@ import AddSectionMenu from '@/components/job/AddSectionMenu';
 import Popover from '@/components/job/Popover';
 import Kpi, { type Hue } from '@/components/Kpi';
 import { PiggyBank, Receipt, TrendingUp, Wallet, type LucideIcon } from 'lucide-react';
-import Link from 'next/link';
+import Breadcrumb from '@/components/Breadcrumb';
 import TextInput from '@/components/TextInput';
 import NumInput from '@/components/NumInput';
 import type { JobView } from '@/components/job/types';
@@ -195,7 +195,7 @@ export default function JobPage() {
     <div className="space-y-4">
       <section className="hero hero-job space-y-4">
       <div className="hero-head space-y-1 pt-1">
-      <Link href="/" className="hero-back text-sm">← All jobs</Link>
+      <Breadcrumb items={[{ label: started ? 'Projects' : 'Estimates' }, { label: job.name }]} />
 
       {/* Title row: what the job is, where it stands, and whether it's saved */}
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
