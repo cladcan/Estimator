@@ -104,8 +104,15 @@ export default function Home() {
   const newDay = (r: Row) => info.get(r.id)?.contract_signed || dayOf(info.get(r.id)?.created_at) || '';
   /** The list's order: a project by its contract signed date, an estimate by the day it was added. A project with no signed date has none. */
   const sortDay = (r: Row) => (r.started ? info.get(r.id)?.contract_signed : dayOf(info.get(r.id)?.created_at)) || '';
-  /** Jobs matching the search: the dashboard and the list both follow it. */
-  const found = useMemo(() => all.filter(r => matches({ ...info.get(r.id), ...r }, q)), [all, info, q]);
+  /** What each row shows in its Signed … Left columns, for the column filters. Estimates have no dates or actuals. */
+  const colValues = (r: Row): ColValues => {
+    const j = info.get(r.id), b = Number(r.budget) || 0, a = Number(r.actual) || 0, s = !!r.started;
+    return { signed: s ? j?.contract_signed || null : null, start: s ? j?.start_date || null : null, closed: s ? j?.closed_date || null : null,
+      price: price(r), budget: b, actual: s ? a : null, spent: s && b ? a / b * 100 : null, left: s ? b - a : null };
+  };
+  const cfN = activeCols(cf).length;
+  /** Jobs matching the search and the column filters: the dashboard and the list both follow them. */
+  const found = useMemo(() => all.filter(r => matches({ ...info.get(r.id), ...r }, q) && (!cfN || passes(colValues(r), cf))), [all, info, q, cf, cfN]); // eslint-disable-line react-hooks/exhaustive-deps
   const foundIds = useMemo(() => new Set(found.map(r => r.id)), [found]);
   const started = useMemo(() => new Set(all.filter(r => r.started).map(r => r.id)), [all]);
   const costsIn = useMemo(() => costs.filter(e => started.has(e.job_id) && foundIds.has(e.job_id)), [costs, started, foundIds]);
@@ -124,21 +131,10 @@ export default function Home() {
     if (money$) for (const x of [...money$.pays, ...money$.ips]) if (inRange(x.date, range)) s.add(x.job_id);
     return s;
   }, [found, costsR, money$, range, info]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** What each row shows in its Signed … Left columns, for the column filters. Estimates have no dates or actuals. */
-  const colValues = (r: Row): ColValues => {
-    const j = info.get(r.id), b = Number(r.budget) || 0, a = Number(r.actual) || 0, s = !!r.started;
-    return { signed: s ? j?.contract_signed || null : null, start: s ? j?.start_date || null : null, closed: s ? j?.closed_date || null : null,
-      price: price(r), budget: b, actual: s ? a : null, spent: s && b ? a / b * 100 : null, left: s ? b - a : null };
-  };
-  const cfN = activeCols(cf).length;
-  /** The list: the search and dates, then the column filters. */
-  const listed = useMemo(() => {
-    const xs = active ? found.filter(r => active.has(r.id)) : found;
-    return cfN ? xs.filter(r => passes(colValues(r), cf)) : xs;
-  }, [found, active, cf, cfN, info]); // eslint-disable-line react-hooks/exhaustive-deps
+  const listed = useMemo(() => active ? found.filter(r => active.has(r.id)) : found, [found, active]);
 
   const snap = useMemo(() => snapshot(found, info, range, costsR), [found, info, range, costsR]);
-  const filtered = !!q.trim() || isLimited(range);
+  const filtered = !!q.trim() || isLimited(range) || cfN > 0;
   const catMap = new Map(cats.map(c => [LINE_TYPES.includes(c.type as never) ? c.type : 'Other', c]));
   const catR = useMemo(() => { const m = new Map<string, number>(); for (const e of costsR) { const t = LINE_TYPES.includes(e.type as never) ? e.type : 'Other'; m.set(t, (m.get(t) || 0) + e.amount); } return m; }, [costsR]);
   const catTotal = [...catR.values()].reduce((a, b) => a + b, 0);
@@ -189,7 +185,7 @@ export default function Home() {
         {canEdit && <button className="btn-primary" onClick={() => setShowNew(true)}><Plus size={16} strokeWidth={2.4} aria-hidden="true" />New estimate</button>}
       </div>
 
-      <DashFilter q={q} setQ={setQ} range={range} setRange={setRange} found={found.length} total={all.length} />
+      <DashFilter q={q} setQ={setQ} range={range} setRange={setRange} found={found.length} total={all.length} cols={cfN} onClearCols={() => setCf({})} />
 
       {rows && rows.length === 0 && isOwner && <div className="card bg-warn-soft text-sm">The database is empty. Use <b>Import data</b> to load an export from the old hub, or start a new estimate.</div>}
 
@@ -225,7 +221,7 @@ export default function Home() {
             <button className="btn text-bad!" onClick={() => setToDelete(pickedRows)}>Delete selected…</button>
           </>}
         </div>
-        {(showCf || cfN > 0) && <ColumnFilters value={cf} onChange={setCf} open={showCf} onOpen={() => setShowCf(true)} shown={shown.length} />}
+        {(showCf || cfN > 0) && <ColumnFilters value={cf} onChange={setCf} open={showCf} onOpen={() => setShowCf(true)} shown={listed.length} />}
         <table className="w-full">
           <thead className="border-b"><tr>
             {canEdit && <th className="th w-8">{pickable.length > 0 && <input type="checkbox" aria-label="Select all estimates" checked={pickable.every(r => picked.has(r.id))} onChange={e => setPicked(e.target.checked ? new Set(pickable.map(r => r.id)) : new Set())} />}</th>}
