@@ -4,7 +4,7 @@
 // run supabase/add-payments.sql yet still opens every job.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { newId } from '@/lib/calc';
+import { newId, r2 } from '@/lib/calc';
 import type { Attachment, Installer, InstallerPayment, Invoice, Payment } from '@/lib/types';
 
 export type MoneyData = { payments: Payment[]; installers: Installer[]; instPays: InstallerPayment[]; files: Attachment[]; invoices: Invoice[] };
@@ -62,13 +62,51 @@ export function useMoney(jobId: string) {
     if (paths.length) await supabase.storage.from(BUCKET).remove(paths);
   }, []);
 
+  /**
+   * Keep a sent invoice's status in step with the client payments linked to it: paid once they cover its total
+   * (paid on the last payment's date), partly paid before that, unpaid when none is linked any more.
+   * A cancelled invoice is left alone.
+   */
+  const syncInvoices = useCallback((ids: (string | null | undefined)[], payments: Payment[], changed?: Partial<Invoice>) => {
+    for (const id of new Set(ids.filter(Boolean) as string[])) {
+      const found = mRef.current.invoices.find(i => i.id === id);
+      const inv = found && changed ? { ...found, ...changed } : found;
+      if (!inv || inv.direction !== 'sent' || inv.status === 'cancelled') continue;
+      const mine = payments.filter(p => p.invoice_id === id);
+      const got = r2(mine.reduce((a, p) => a + Number(p.amount || 0), 0));
+      const due = r2(Number(inv.amount || 0) + Number(inv.hst || 0));
+      const status = mine.length && got >= due - 0.005 ? 'paid' : got > 0 ? 'partial' : 'unpaid';
+      const paid_date = status === 'paid' ? mine.map(p => p.date).sort().pop() || null : null;
+      if (status === inv.status && paid_date === inv.paid_date) continue;
+      setM(x => ({ ...x, invoices: x.invoices.map(r => r.id === id ? { ...r, status, paid_date } : r) }));
+      write(supabase.from('invoices').update({ status, paid_date }).eq('id', id));
+    }
+  }, [write]);
+
   const api = useMemo(() => ({
     addPayment: (p: Partial<Payment>) => {
       const row: Payment = { id: newId('pay'), job_id: jobId, date: new Date().toISOString().slice(0, 10), amount: 0, hst: 0, method: 'etransfer', kind: 'progress', ref: null, note: null, ...p };
-      setM(x => ({ ...x, payments: [...x.payments, row] })); return write(supabase.from('payments').insert(row));
+      if (!row.invoice_id) delete row.invoice_id; // works before add-payment-invoices.sql is run
+      setM(x => ({ ...x, payments: [...x.payments, row] }));
+      const done = write(supabase.from('payments').insert(row));
+      if (row.invoice_id) syncInvoices([row.invoice_id], [...mRef.current.payments, row]);
+      return done;
     },
-    patchPayment: (id: string, p: Partial<Payment>) => { setM(x => ({ ...x, payments: x.payments.map(r => r.id === id ? { ...r, ...p } : r) })); return write(supabase.from('payments').update(p).eq('id', id)); },
-    deletePayment: async (id: string) => { await dropFiles(f => f.payment_id === id); setM(x => ({ ...x, payments: x.payments.filter(r => r.id !== id) })); return write(supabase.from('payments').delete().eq('id', id)); },
+    patchPayment: (id: string, p: Partial<Payment>) => {
+      const old = mRef.current.payments.find(r => r.id === id);
+      const next = mRef.current.payments.map(r => r.id === id ? { ...r, ...p } : r);
+      setM(x => ({ ...x, payments: x.payments.map(r => r.id === id ? { ...r, ...p } : r) }));
+      const done = write(supabase.from('payments').update(p).eq('id', id));
+      if ('invoice_id' in p || 'amount' in p || 'date' in p) syncInvoices([old?.invoice_id, p.invoice_id ?? old?.invoice_id], next);
+      return done;
+    },
+    deletePayment: async (id: string) => {
+      const old = mRef.current.payments.find(r => r.id === id);
+      await dropFiles(f => f.payment_id === id); setM(x => ({ ...x, payments: x.payments.filter(r => r.id !== id) }));
+      const done = write(supabase.from('payments').delete().eq('id', id));
+      if (old?.invoice_id) syncInvoices([old.invoice_id], mRef.current.payments.filter(r => r.id !== id));
+      return done;
+    },
     addInstaller: (p: Partial<Installer> = {}) => {
       const row: Installer = { id: newId('ins'), job_id: jobId, pos: Date.now(), name: '', company: null, phone: null, email: null, hst_no: null, wsib: null, agreed: null, agreed_tax_in: false, basis: null, start_date: null, end_date: null, note: null, ...p };
       setM(x => ({ ...x, installers: [...x.installers, row] })); return write(supabase.from('installers').insert(row));
@@ -86,8 +124,14 @@ export function useMoney(jobId: string) {
       const row: Invoice = { id: newId('inv'), job_id: jobId, direction: 'received', kind: 'supplier', party: null, installer_id: null, number: null, date: new Date().toISOString().slice(0, 10), due_date: null, amount: 0, hst: 0, status: 'unpaid', paid_date: null, cost_id: null, for_design: false, note: null, ...p };
       setM(x => ({ ...x, invoices: [...x.invoices, row] })); return write(supabase.from('invoices').insert(row));
     },
-    patchInvoice: (id: string, p: Partial<Invoice>) => { setM(x => ({ ...x, invoices: x.invoices.map(r => r.id === id ? { ...r, ...p } : r) })); return write(supabase.from('invoices').update(p).eq('id', id)); },
-    deleteInvoice: async (id: string) => { await dropFiles(f => f.invoice_id === id); setM(x => ({ ...x, invoices: x.invoices.filter(r => r.id !== id) })); return write(supabase.from('invoices').delete().eq('id', id)); },
+    patchInvoice: (id: string, p: Partial<Invoice>) => {
+      setM(x => ({ ...x, invoices: x.invoices.map(r => r.id === id ? { ...r, ...p } : r) }));
+      const done = write(supabase.from('invoices').update(p).eq('id', id));
+      // A new total changes whether the payments linked to it cover it.
+      if (('amount' in p || 'hst' in p) && mRef.current.payments.some(x => x.invoice_id === id)) syncInvoices([id], mRef.current.payments, p);
+      return done;
+    },
+    deleteInvoice: async (id: string) => { await dropFiles(f => f.invoice_id === id); setM(x => ({ ...x, invoices: x.invoices.filter(r => r.id !== id), payments: x.payments.map(p => p.invoice_id === id ? { ...p, invoice_id: null } : p) })); return write(supabase.from('invoices').delete().eq('id', id)); },
 
     /** Keep photos (cheque, bank draft, receipt) or PDFs with a client payment, an installer payment, a cost or the design cost. */
     attach: async (files: FileList | File[], link: PhotoLink, amount?: number) => {
@@ -121,7 +165,7 @@ export function useMoney(jobId: string) {
       window.open(data.signedUrl, '_blank', 'noopener');
     },
     reload: load,
-  }), [jobId, write, load, dropFiles]);
+  }), [jobId, write, load, dropFiles, syncInvoices]);
 
   useEffect(() => {
     const need = m.files.filter(f => isImage(f) && !thumbs[f.id]);
