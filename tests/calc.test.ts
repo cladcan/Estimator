@@ -167,6 +167,9 @@ test('all-cash agreements: no HST anywhere', async () => {
 test('actual cost counts cash payments to installers in full', async () => {
   const { paidOutside } = await import('../src/lib/calc');
   assert.equal(paidOutside([{ amount: 791, hst: 91, method: 'cheque' }, { amount: 500, hst: 57.52, method: 'cash' }], []).installers, 1200);
+  // Install labour already entered on the lines: the payments are tracked, not added to the cost.
+  const o = paidOutside([{ amount: 3164, hst: 0, method: 'etransfer' }], [], 10100);
+  assert.equal(o.installers, 0); assert.equal(o.installersPaid, 3164); assert.equal(o.total, 0);
 });
 
 test('CSV cells are quoted when needed', async () => {

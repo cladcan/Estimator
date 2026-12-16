@@ -278,13 +278,16 @@ export const toCsv = (rows: unknown[][]) => rows.map(r => r.map(csvCell).join(',
  * Money paid out for a job that is not already in its cost entries, before HST:
  *  - every payment to an installer (amount less its HST part);
  *  - every received invoice marked paid that is not matched to a cost entry, the design cost or an installer.
+ * Payments to installers are only tracked, not counted, when the job already has install labour entered on its
+ * lines (installLabour > 0): that labour is the installation cost. installersPaid is what was paid either way.
  * Together with the cost entries (and line actuals) and the design cost, this is the job's actual cost.
  * Matched invoices are left out: what they match is counted already.
  */
 type InvLike = { direction: string; status: string; amount: number | null; cost_id: string | null; for_design: boolean | null; installer_id: string | null };
 export const countsFromInvoice = (i: InvLike) => i.direction === 'received' && i.status === 'paid' && !i.cost_id && !i.for_design && !i.installer_id;
-export function paidOutside(instPays: { amount: number | null; hst?: number | null; method?: string | null }[], invoices: InvLike[]) {
-  const installers = r2(instPays.reduce((a, p) => a + z(p.amount) - payHst(p), 0));
+export function paidOutside(instPays: { amount: number | null; hst?: number | null; method?: string | null }[], invoices: InvLike[], installLabour = 0) {
+  const installersPaid = r2(instPays.reduce((a, p) => a + z(p.amount) - payHst(p), 0));
+  const installers = installLabour > 0.005 ? 0 : installersPaid;
   const invs = r2(invoices.filter(countsFromInvoice).reduce((a, i) => a + z(i.amount), 0));
-  return { installers, invoices: invs, total: r2(installers + invs) };
+  return { installers, installersPaid, invoices: invs, total: r2(installers + invs) };
 }
