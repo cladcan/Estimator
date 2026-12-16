@@ -2,6 +2,7 @@
 // Home: money received from clients, still owing, holdback held and paid to installers,
 // plus a spreadsheet of every payment in and out for the bookkeeper.
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { inRange, rangePhrase, type Range } from '@/lib/dashboard';
 import { supabase } from '@/lib/supabase';
 import { cashPartOf, clientBalance, installerAgreed, installerBalance, money, payHst, r2, toCsv } from '@/lib/calc';
@@ -17,7 +18,7 @@ const label = (list: { id: string; label: string }[], id: string | null) => list
 export type MoneyData = { pays: Payment[]; ips: InstallerPayment[]; ins: Installer[] };
 
 /** Money in and out for the jobs in view: payments and installer payments inside the range, and what is owing now. */
-export default function MoneySnapshot({ jobs, jobInfo, data, range, st, className = '' }: { className?: string; jobs: JobRow[]; jobInfo: Map<string, JobMoney>; data: MoneyData | null | false; range: Range; st: Settings }) {
+export default function MoneySnapshot({ jobs, jobInfo, data, range, st, className = '', txHref }: { className?: string; /** Link to the full list of transactions. */ txHref?: string; jobs: JobRow[]; jobInfo: Map<string, JobMoney>; data: MoneyData | null | false; range: Range; st: Settings }) {
   const [msg, setMsg] = useState('');
   const ready = data === false ? false : data ? true : null;
   const ids = useMemo(() => new Set(jobs.map(j => j.id)), [jobs]);
@@ -76,6 +77,7 @@ export default function MoneySnapshot({ jobs, jobInfo, data, range, st, classNam
       <header className="flex flex-wrap items-center gap-2.5 mb-3">
         <span className="kpi-icon hue-teal" aria-hidden="true"><Banknote size={16} strokeWidth={2.2} /></span>
         <h2 className="label mr-auto">Money in and out</h2>{msg && <span className="text-sm text-muted">{msg}</span>}
+        {txHref && <Link href={txHref} className="btn-sm">All transactions →</Link>}
         <button className="btn-sm gap-1" disabled={!ready} onClick={exportCsv} title="Every client payment, installer payment and cost with a payment method in the jobs and dates shown, for Wave or the accountant"><Download size={13} aria-hidden="true" />Export CSV</button></header>
       <div className="money-row">
         {tiles.map(t => <div key={t.l}>

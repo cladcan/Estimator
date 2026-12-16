@@ -1,5 +1,5 @@
 'use client';
-// Home: every cost, client payment and installer payment for the jobs and dates in view, newest first.
+// Transactions page: every cost, client payment and installer payment for the jobs and dates in view, newest first.
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { money } from '@/lib/calc';
@@ -12,11 +12,11 @@ type JobLite = { id: string; name: string; ref: string | null };
 const fmt = (d: string | null) => { if (!d) return ''; const [y, m, day] = d.split('-').map(Number); return new Date(y, m - 1, day).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }); };
 const STEP = 25;
 
-export default function ActivityLog({ costs, pays, outs, jobs, range, undated }: {
-  costs: Entry[]; pays: Entry[] | null; outs: Entry[] | null; jobs: Map<string, JobLite>; range: Range; undated: number;
+export default function ActivityLog({ costs, pays, outs, jobs, range, undated, step = STEP }: {
+  costs: Entry[]; pays: Entry[] | null; outs: Entry[] | null; jobs: Map<string, JobLite>; range: Range; undated: number; step?: number;
 }) {
   const [kind, setKind] = useState<Kind>('cost');
-  const [n, setN] = useState(STEP);
+  const [n, setN] = useState(step);
   const tabs: [Kind, string, Entry[] | null][] = [['cost', 'Costs', costs], ['in', 'Payments in', pays], ['out', 'Paid to installers', outs]];
   const list = useMemo(() => [...(tabs.find(t => t[0] === kind)?.[2] || [])]
     .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.amount - a.amount), [kind, costs, pays, outs]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -26,7 +26,7 @@ export default function ActivityLog({ costs, pays, outs, jobs, range, undated }:
       <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b">
         <h2 className="label mr-2">Costs and payments {rangePhrase(range)}</h2>
         <div className="seg-group" role="tablist" aria-label="Show">{tabs.filter(t => t[2]).map(([k, l, xs]) =>
-          <button key={k} role="tab" aria-selected={kind === k} onClick={() => { setKind(k); setN(STEP); }} className={`seg seg-sm ${kind === k ? 'seg-on' : ''}`}>{l} <span className="text-muted tabular ml-0.5">{xs!.length}</span></button>)}</div>
+          <button key={k} role="tab" aria-selected={kind === k} onClick={() => { setKind(k); setN(step); }} className={`seg seg-sm ${kind === k ? 'seg-on' : ''}`}>{l} <span className="text-muted tabular ml-0.5">{xs!.length}</span></button>)}</div>
         <span className="ml-auto text-sm font-semibold tabular-nums">{money(total, 0)}</span>
       </div>
       <table className="w-full text-sm">

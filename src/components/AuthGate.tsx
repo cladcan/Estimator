@@ -153,8 +153,9 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
         <header className="app-nav sticky top-0 z-30 border-b backdrop-blur print:hidden">
           <div className="max-w-[1400px] mx-auto px-4 h-12 flex items-center gap-1 text-sm overflow-x-auto whitespace-nowrap">
             <Link href="/" className="brand display font-semibold text-lg mr-2 sm:mr-4 tracking-tight whitespace-nowrap shrink-0">CladCan<span className="font-medium hidden md:inline"> Estimating Hub</span></Link>
-            {AREAS.filter(a => can(a.id, 'view')).map(a => <Fragment key={a.id}><Link href={PAGES[a.id]} className="nav-link" aria-current={area === a.id && !isReport && !(pathname || '').startsWith('/installers') ? 'page' : undefined}>{a.label}</Link>
+            {AREAS.filter(a => can(a.id, 'view')).map(a => <Fragment key={a.id}><Link href={PAGES[a.id]} className="nav-link" aria-current={area === a.id && !isReport && !/^\/(installers|transactions)/.test(pathname || '') ? 'page' : undefined}>{a.label}</Link>
               {a.id === 'jobs' && <><Link href="/report" className="nav-link" aria-current={isReport ? 'page' : undefined}>Report</Link>
+                <Link href="/transactions" className="nav-link" aria-current={pathname?.startsWith('/transactions') ? 'page' : undefined}>Transactions</Link>
                 <Link href="/installers" className="nav-link" aria-current={pathname?.startsWith('/installers') ? 'page' : undefined}>Installers</Link></>}</Fragment>)}
             {role === 'owner' && <Link href="/settings" className="nav-link" aria-current={area === 'settings' ? 'page' : undefined}>Settings</Link>}
             <span className="who ml-auto mr-2 hidden sm:inline">{toUser(email)}{role === 'owner' ? ' · admin' : ''}</span>

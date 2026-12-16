@@ -3,16 +3,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
-import { countsFromInvoice, money, slug } from '@/lib/calc';
-import { INVOICE_CATEGORY, INVOICE_KINDS, LINE_TYPES, PAY_KINDS, PAY_METHODS, SCOPES, type Installer, type InstallerPayment, type Invoice, type Job, type Lead, type Payment } from '@/lib/types';
+import { money, slug } from '@/lib/calc';
+import { LINE_TYPES, SCOPES, type Job, type Lead } from '@/lib/types';
 import { useApp } from '@/components/AuthGate';
 import { exportAll, importFile } from '@/lib/transfer';
-import { dayOf, inRange, isLimited, makeRange, matches, rangePhrase, type Range } from '@/lib/dashboard';
+import { dayOf, inRange, isLimited, makeRange, matches, RANGE_KEY, rangePhrase, type Range } from '@/lib/dashboard';
 import MoneySnapshot, { type MoneyData } from '@/components/MoneySnapshot';
 import DashFilter from '@/components/DashFilter';
 import ColumnFilters, { FilterChips } from '@/components/ColumnFilters';
 import { activeCols, passes, type ColFilters, type ColValues } from '@/lib/columnFilter';
-import ActivityLog, { type Entry } from '@/components/ActivityLog';
+import type { Entry } from '@/components/ActivityLog';
+import { fetchAll, loadLedger } from '@/lib/ledger';
 import { Meter, Panel, Stat } from '@/components/Panel';
 import { BadgeCheck, FileText, PieChart, TriangleAlert, Wallet, Plus } from 'lucide-react';
 
@@ -20,34 +21,18 @@ type Row = { id: string; ref: string | null; name: string; client: string | null
 type Cat = { type: string; budget: number; actual: number };
 type JobInfo = Partial<Job> & { id: string };
 type SortKey = 'newest' | 'stage' | 'name' | 'signed' | 'start' | 'end' | 'price';
-type CostRec = { id: string; job_id: string; name: string | null; date: string | null; amount: number; type: string | null };
-type LineRec = { id: string; job_id: string; name: string | null; act_date: string | null; act_amount: number; type: string | null };
 
 const DAY = 86400000;
-const RANGE_KEY = 'home-range';
 /** "2026-03-04" → "Mar 4, 2026", read as a local date (no time-zone shift). */
 const fmtDate = (d: string | null | undefined) => { if (!d) return ''; const [y, m, day] = d.split('-').map(Number); return new Date(y, m - 1, day).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }); };
 const price = (r: Row) => Number(r.started ? r.contract_total : r.quoted) || 0;
 const pctStr = (v: number) => (Number.isFinite(v) ? `${v.toFixed(0)}%` : '–');
-const label = (list: { id: string; label: string }[], id: string | null | undefined) => list.find(x => x.id === id)?.label || id || '';
-
-/** Read a whole table past Supabase's 1000-row page. */
-async function fetchAll<T>(build: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<{ data: T[]; error: string | null }> {
-  const out: T[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await build(from, from + 999);
-    if (error) return { data: out, error: error.message };
-    out.push(...((data || []) as T[])); if (!data || data.length < 1000) return { data: out, error: null };
-  }
-}
 
 export default function Home() {
   const { can, isOwner, settings } = useApp(); const canEdit = can('jobs', 'edit');
   const router = useRouter();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [cats, setCats] = useState<Cat[]>([]);
-  /** "Inv #123" for each invoice sent to a client, to show which invoice a payment pays. */
-  const [invNo, setInvNo] = useState<Map<string, string>>(new Map());
   const [info, setInfo] = useState<Map<string, JobInfo>>(new Map());
   const [money$, setMoney] = useState<MoneyData | null | false>(null);
   const [costs, setCosts] = useState<Entry[]>([]);
@@ -70,32 +55,14 @@ export default function Home() {
   const setRange = (r: Range) => { setRangeState(r); try { localStorage.setItem(RANGE_KEY, JSON.stringify(r)); } catch { /* ignore */ } };
 
   const load = async () => {
-    const [{ data: r, error }, { data: c }, j, p, ip, ins, co, li, inv] = await Promise.all([
+    const [{ data: r, error }, { data: c }, j, led] = await Promise.all([
       supabase.from('job_totals').select('*'), supabase.from('category_totals').select('*'),
-      fetchAll<JobInfo>((a, b) => supabase.from('jobs').select('*').range(a, b)),
-      fetchAll<Payment>((a, b) => supabase.from('payments').select('*').order('date').range(a, b)),
-      fetchAll<InstallerPayment>((a, b) => supabase.from('installer_payments').select('*').order('date').range(a, b)),
-      fetchAll<Installer>((a, b) => supabase.from('installers').select('*').range(a, b)),
-      fetchAll<CostRec>((a, b) => supabase.from('costs').select('id, job_id, name, date, amount, type').range(a, b)),
-      // Actuals typed straight on a line (no cost breakdown), e.g. imported jobs, dated by the line's actual date.
-      fetchAll<LineRec>((a, b) => supabase.from('lines').select('id, job_id, name, act_date, act_amount, type').eq('kind', 'item').neq('act_amount', 0).range(a, b)),
-      // Paid invoices not matched to a cost entry also count as cost (empty until add-invoice-register.sql is run).
-      // Received invoices count as cost when paid; sent invoice numbers label the payments that pay them.
-      fetchAll<Invoice>((a, b) => supabase.from('invoices').select('*').range(a, b)),
+      fetchAll<JobInfo>((a, b) => supabase.from('jobs').select('*').range(a, b)), loadLedger(),
     ]);
-    const insLabel = new Map(ins.data.map(i => [i.id, [i.name, i.company].filter(Boolean).join(', ')]));
     if (error) setMsg(error.message);
     setRows(r || []); setCats(c || []);
     setInfo(new Map(j.data.map(x => [x.id, x])));
-    setMoney(p.error || ip.error || ins.error ? false : { pays: p.data, ips: ip.data, ins: ins.data });
-    setInvNo(new Map((inv.error ? [] : inv.data).filter(x => x.direction === 'sent').map(x => [x.id, x.number ? `Inv #${x.number}` : 'Invoice'])));
-    setCosts([
-      ...co.data.map(x => ({ id: x.id, job_id: x.job_id, date: x.date, what: x.name || '', type: x.type || 'Other', amount: Number(x.amount) || 0 })),
-      ...li.data.map(x => ({ id: 'l-' + x.id, job_id: x.job_id, date: x.act_date, what: x.name || '', type: x.type || 'Other', amount: Number(x.act_amount) || 0 })),
-      // Every payment to an installer is a cost of the job, before HST.
-      ...(ip.error ? [] : ip.data).map(x => ({ id: 'ip-' + x.id, job_id: x.job_id, date: x.date, what: `Installer: ${insLabel.get(x.installer_id) || 'installer'}`, type: 'Labour', amount: (Number(x.amount) || 0) - (Number(x.hst) || 0) })),
-      ...(inv.error ? [] : inv.data).filter(countsFromInvoice).map(x => ({ id: 'inv-' + x.id, job_id: x.job_id, date: x.paid_date || x.date, what: [INVOICE_KINDS.find(k => k.id === x.kind)?.label, x.party, x.number && '#' + x.number].filter(Boolean).join(' · '), type: INVOICE_CATEGORY[x.kind] || 'Other', amount: Number(x.amount) || 0 })),
-    ]);
+    setMoney(led.money); setCosts(led.costs);
   };
   useEffect(() => { load(); }, []);
 
@@ -117,11 +84,6 @@ export default function Home() {
   const started = useMemo(() => new Set(all.filter(r => r.started).map(r => r.id)), [all]);
   const costsIn = useMemo(() => costs.filter(e => started.has(e.job_id) && foundIds.has(e.job_id)), [costs, started, foundIds]);
   const costsR = useMemo(() => costsIn.filter(e => inRange(e.date, range)), [costsIn, range]);
-  const payEntries = (xs: (Payment | InstallerPayment)[], what: (x: Payment | InstallerPayment) => string): Entry[] =>
-    xs.filter(x => foundIds.has(x.job_id) && inRange(x.date, range)).map(x => ({ id: x.id, job_id: x.job_id, date: x.date, what: what(x), type: '', amount: Number(x.amount) || 0, method: label(PAY_METHODS, x.method) }));
-  const insName = useMemo(() => new Map((money$ ? money$.ins : []).map(i => [i.id, [i.name, i.company].filter(Boolean).join(', ')])), [money$]);
-  const paysR = money$ ? payEntries(money$.pays, x => [label(PAY_KINDS, (x as Payment).kind), (x as Payment).invoice_id && invNo.get((x as Payment).invoice_id!), x.ref].filter(Boolean).join(' · ')) : null;
-  const outsR = money$ ? payEntries(money$.ips, x => insName.get((x as InstallerPayment).installer_id) || 'Installer') : null;
   /** With a date range, the list shows jobs signed or added in it, or with a cost or payment in it. */
   const active = useMemo(() => {
     if (!isLimited(range)) return null;
@@ -168,7 +130,6 @@ export default function Home() {
   const pickable = shown.filter(r => !r.started);
   const pickedRows = all.filter(r => picked.has(r.id) && !r.started);
   const toggle = (id: string) => setPicked(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const jobLite = useMemo(() => new Map(all.map(r => [r.id, { id: r.id, name: info.get(r.id)?.site_address || r.name, ref: r.ref }])), [all, info]);
 
   return (
     <div className="space-y-4">
@@ -195,7 +156,7 @@ export default function Home() {
       <Snapshot s={snap} range={range} />
       </section>
       <div className="grid lg:grid-cols-2 gap-3">
-        <MoneySnapshot jobs={found} jobInfo={info as Map<string, Job>} data={money$} range={range} st={settings} />
+        <MoneySnapshot txHref={`/transactions${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`} jobs={found} jobInfo={info as Map<string, Job>} data={money$} range={range} st={settings} />
         <section className="card flex flex-col">
           <header className="flex items-center gap-2.5 mb-3">
             <span className="kpi-icon hue-violet" aria-hidden="true"><PieChart size={16} strokeWidth={2.2} /></span>
@@ -213,7 +174,6 @@ export default function Home() {
         </section>
       </div>
 
-      {filtered && <ActivityLog costs={costsR} pays={paysR} outs={outsR} jobs={jobLite} range={range} undated={isLimited(range) ? costsIn.filter(e => !e.date).length : 0} />}
 
       <div className="card p-0 overflow-x-auto">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b">
