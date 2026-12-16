@@ -6,8 +6,8 @@
 // for the job is counted, and none twice.
 import { useMemo, useState } from 'react';
 import CashSplit from '@/components/CashSplit';
-import { cashPartOf, clientBalance, countsFromInvoice, money, r2 } from '@/lib/calc';
-import { INVOICE_KINDS, INVOICE_STATUSES, type Cost, type Invoice, type InvoiceDir, type InvoiceKind, type InvoiceStatus, type Job, type Line } from '@/lib/types';
+import { cashPartOf, clientBalance, countsFromInvoice, hstForMethod, money, r2 } from '@/lib/calc';
+import { INVOICE_KINDS, INVOICE_STATUSES, PAY_METHODS, type Cost, type Invoice, type InvoiceDir, type InvoiceKind, type InvoiceStatus, type Job, type Line } from '@/lib/types';
 import type { useMoney } from '@/hooks/useMoney';
 import PaymentPhotos from '@/components/job/PaymentPhotos';
 import TextInput from '@/components/TextInput';
@@ -18,6 +18,7 @@ const SETUP = 'The invoice register is not set up yet: run supabase/add-invoice-
 const total = (i: Invoice) => r2(Number(i.amount || 0) + Number(i.hst || 0));
 const live = (i: Invoice) => i.status !== 'cancelled';
 const sum = (l: Invoice[], f: (i: Invoice) => number = total) => r2(l.reduce((a, i) => a + f(i), 0));
+const label = (l: { id: string; label: string }[], id: string) => l.find(x => x.id === id)?.label || id;
 const today = () => new Date().toISOString().slice(0, 10);
 const STATUS_TONE: Record<InvoiceStatus, string> = { unpaid: 'text-warn', partial: 'text-warn', paid: 'text-ok', cancelled: 'text-muted line-through' };
 
@@ -67,6 +68,16 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
   const setKind = (i: Invoice, kind: InvoiceKind) => api.patchInvoice(i.id, { kind, installer_id: kind === 'installer' ? i.installer_id : null, for_design: kind === 'designer' ? i.for_design : false });
   const setCounted = (i: Invoice, v: string) => api.patchInvoice(i.id, v === 'design' ? { for_design: true, cost_id: null } : { for_design: false, cost_id: v || null });
 
+  // Client payments, by the sent invoice they pay.
+  const paysOf = (id: string) => m.payments.filter(p => p.invoice_id === id).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const gotOn = (id: string) => r2(paysOf(id).reduce((a, p) => a + Number(p.amount || 0), 0));
+  const unlinked = m.payments.filter(p => !p.invoice_id || !sent.some(i => i.id === p.invoice_id));
+  const fmtDay = (d: string | null) => { if (!d) return ''; const [y, mo2, day] = d.split('-').map(Number); return new Date(y, mo2 - 1, day).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }); };
+  const addPaymentFor = (i: Invoice) => {
+    const left = Math.max(0, r2(total(i) - gotOn(i.id)));
+    api.addPayment({ invoice_id: i.id, amount: left, hst: hstForMethod(left, 'etransfer', rate), method: 'etransfer', kind: m.payments.length ? 'progress' : 'deposit', ref: i.number ? `Inv #${i.number}` : null });
+  };
+
   const legacyNo = job.invoice_no && !sent.some(i => (i.number || '').trim() === job.invoice_no!.trim()) ? job.invoice_no : null;
   const add = () => tab === 'sent'
     ? api.addInvoice({ direction: 'sent', kind: 'client', party: job.client || null })
@@ -76,6 +87,7 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
     <th className="py-1 pr-2">Date</th>
     {tab === 'received' && <th className="pr-2">From</th>}
     <th className="pr-2">Invoice #</th><th className="pr-2">Before HST</th>{tab === 'received' && <th className="pr-2" title="Paid with HST, in cash (no HST), or part cash">Paid how</th>}<th className="pr-2">HST</th><th className="pr-2 text-right">Total</th>
+    {tab === 'sent' && <th className="pr-2" title="Client payments that pay this invoice, with how each was paid and its cheque or receipt photos">Payments received</th>}
     {tab === 'sent' && <th className="pr-2">Due</th>}
     <th className="pr-2">Status</th><th className="pr-2">Paid on</th>
     {tab === 'received' && <th className="pr-2" title="Where this invoice is already counted in the job's actual cost">Counted in cost as</th>}
@@ -108,6 +120,7 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
           <Stat l="Not in cost yet" v={`${notInCost.length}`} tone={notInCost.length ? 'warn' : 'ok'} sub={notInCost.length ? `${money(sum(notInCost, i => Number(i.amount || 0)))} before HST: counts once marked paid` : `${money(sum(recLive.filter(i => i.status === 'paid'), i => Number(i.hst || 0)))} HST paid on invoices`} />
         </div>}
 
+        {tab === 'sent' && sent.length > 0 && unlinked.length > 0 && <div className="text-sm text-ink2">{unlinked.length} client payment{unlinked.length > 1 ? 's' : ''} ({money(r2(unlinked.reduce((a, p) => a + Number(p.amount || 0), 0)))}) {unlinked.length > 1 ? 'are' : 'is'} not linked to an invoice yet. Pick the invoice under &ldquo;Pays invoice&rdquo; in Client payments.</div>}
         {tab === 'sent' && legacyNo && can && <div className="text-sm text-ink2">The project record has invoice #{legacyNo}. <button className="text-accent underline" onClick={() => api.addInvoice({ direction: 'sent', kind: 'client', party: job.client || null, number: legacyNo, date: job.closed_date || today() })}>Add it here</button> and fill in its amount.</div>}
 
         {rows.length ? <div className="overflow-x-auto"><table className="w-full text-sm">
@@ -127,6 +140,19 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
               {tab === 'received' && <td className="pr-2"><CashSplit compact all={i.cash_all} cash={i.cash_part} disabled={!can} cashLabel="Cash" onChange={p => api.patchInvoice(i.id, { cash_all: p.all, cash_part: p.cash, hst: hstFor(i, i.amount, p) })} /></td>}
               <td className="pr-2"><NumInput className="w-24" value={i.hst} disabled={!can} onChange={v => api.patchInvoice(i.id, { hst: v ?? 0 })} /></td>
               <td className="pr-2 text-right font-medium whitespace-nowrap">{money(total(i))}</td>
+              {tab === 'sent' && <td className="pr-2 py-1 min-w-64">{(() => {
+                const ps = paysOf(i.id), left = r2(total(i) - gotOn(i.id));
+                return <div className="space-y-1">
+                  {ps.map(p => <div key={p.id} className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="whitespace-nowrap">{fmtDay(p.date)} · <b>{label(PAY_METHODS, p.method)}</b>{p.ref ? ` ${p.ref}` : ''} · {money(Number(p.amount || 0))}</span>
+                    <PaymentPhotos photos={photos} link={{ payment_id: p.id }} amount={Number(p.amount)} editable={editable && !mo.needsSetup} label="Photo" />
+                  </div>)}
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {ps.length > 0 && <span className={left > 0.005 ? 'text-warn' : left < -0.005 ? 'text-bad' : 'text-ok'}>{left > 0.005 ? `${money(left)} left` : left < -0.005 ? `${money(-left)} more than the invoice` : 'Paid in full'}</span>}
+                    {can && !mo.needsSetup && i.status !== 'cancelled' && left > 0.005 && <button className="btn-sm" onClick={() => addPaymentFor(i)} title="Record a payment received for this invoice">+ Payment</button>}
+                  </div>
+                </div>;
+              })()}</td>}
               {tab === 'sent' && <td className="pr-2"><input type="date" className="input w-36" disabled={!can} value={i.due_date || ''} onChange={e => api.patchInvoice(i.id, { due_date: e.target.value || null })} /></td>}
               <td className="pr-2"><select className={`input w-32 ${STATUS_TONE[i.status]}`} disabled={!can} value={i.status} onChange={e => setStatus(i, e.target.value as InvoiceStatus)}>{INVOICE_STATUSES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></td>
               <td className="pr-2"><input type="date" className="input w-36" disabled={!can || i.status === 'unpaid' || i.status === 'cancelled'} value={i.paid_date || ''} onChange={e => api.patchInvoice(i.id, { paid_date: e.target.value || null })} /></td>
@@ -147,7 +173,7 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
           ? 'No invoices sent yet. Add each invoice sent to the client, with its number, date and amount.'
           : 'No invoices received yet. Add every invoice from suppliers, installers, designers or anyone else, with a photo or PDF of it.'}</div>}
         <div className="text-xs text-muted">{tab === 'sent'
-          ? <>Type the amount before HST; the HST is worked out at this job&apos;s {r2(rate * 100)}% rate and can be changed. Money received is still recorded under Client payments.</>
+          ? <>Type the amount before HST; the HST is worked out at this job&apos;s {r2(rate * 100)}% rate and can be changed. + Payment records money received for an invoice (it also shows under Client payments, where you pick how it was paid and add the cheque photo). An invoice is marked paid once its payments cover it.</>
           : <>A received invoice marked paid counts in the actual cost, before HST. If its cost is already entered on a line (or as the design cost), pick it under &ldquo;Counted in cost as&rdquo; so it is not counted twice. An installer&apos;s invoice is counted through the payments made to that installer. Under &ldquo;Paid how&rdquo;, pick Cash or Mix when all or part of it was paid in cash: there is no HST on that part.</>}</div>
       </>}
     </div>

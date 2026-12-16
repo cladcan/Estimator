@@ -124,7 +124,9 @@ export const PAY_KINDS: { id: PayKind; label: string }[] = [
   { id: 'change_order', label: 'Change order' }, { id: 'holdback', label: 'Holdback release' }, { id: 'other', label: 'Other' },
 ];
 /** Money received from the client. amount includes HST; hst is the HST part of it. */
-export type Payment = { id: string; job_id: string; date: string; amount: number; hst: number; method: PayMethod; kind: PayKind; ref: string | null; note: string | null; created_at?: string; created_by?: string | null };
+export type Payment = { id: string; job_id: string; date: string; amount: number; hst: number; method: PayMethod; kind: PayKind; ref: string | null; note: string | null; created_at?: string; created_by?: string | null;
+  /** The invoice sent to the client that this payment pays. */
+  invoice_id?: string | null };
 export type Installer = {
   id: string; job_id: string; pos: number; name: string; company: string | null; phone: string | null; email: string | null;
   hst_no: string | null; wsib: string | null; agreed: number | null; agreed_cash?: number | null; cash_all?: boolean | null; agreed_tax_in: boolean; basis: string | null;

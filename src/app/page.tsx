@@ -46,6 +46,8 @@ export default function Home() {
   const router = useRouter();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [cats, setCats] = useState<Cat[]>([]);
+  /** "Inv #123" for each invoice sent to a client, to show which invoice a payment pays. */
+  const [invNo, setInvNo] = useState<Map<string, string>>(new Map());
   const [info, setInfo] = useState<Map<string, JobInfo>>(new Map());
   const [money$, setMoney] = useState<MoneyData | null | false>(null);
   const [costs, setCosts] = useState<Entry[]>([]);
@@ -78,13 +80,15 @@ export default function Home() {
       // Actuals typed straight on a line (no cost breakdown), e.g. imported jobs, dated by the line's actual date.
       fetchAll<LineRec>((a, b) => supabase.from('lines').select('id, job_id, name, act_date, act_amount, type').eq('kind', 'item').neq('act_amount', 0).range(a, b)),
       // Paid invoices not matched to a cost entry also count as cost (empty until add-invoice-register.sql is run).
-      fetchAll<Invoice>((a, b) => supabase.from('invoices').select('*').eq('direction', 'received').eq('status', 'paid').range(a, b)),
+      // Received invoices count as cost when paid; sent invoice numbers label the payments that pay them.
+      fetchAll<Invoice>((a, b) => supabase.from('invoices').select('*').range(a, b)),
     ]);
     const insLabel = new Map(ins.data.map(i => [i.id, [i.name, i.company].filter(Boolean).join(', ')]));
     if (error) setMsg(error.message);
     setRows(r || []); setCats(c || []);
     setInfo(new Map(j.data.map(x => [x.id, x])));
     setMoney(p.error || ip.error || ins.error ? false : { pays: p.data, ips: ip.data, ins: ins.data });
+    setInvNo(new Map((inv.error ? [] : inv.data).filter(x => x.direction === 'sent').map(x => [x.id, x.number ? `Inv #${x.number}` : 'Invoice'])));
     setCosts([
       ...co.data.map(x => ({ id: x.id, job_id: x.job_id, date: x.date, what: x.name || '', type: x.type || 'Other', amount: Number(x.amount) || 0 })),
       ...li.data.map(x => ({ id: 'l-' + x.id, job_id: x.job_id, date: x.act_date, what: x.name || '', type: x.type || 'Other', amount: Number(x.act_amount) || 0 })),
@@ -109,7 +113,7 @@ export default function Home() {
   const payEntries = (xs: (Payment | InstallerPayment)[], what: (x: Payment | InstallerPayment) => string): Entry[] =>
     xs.filter(x => foundIds.has(x.job_id) && inRange(x.date, range)).map(x => ({ id: x.id, job_id: x.job_id, date: x.date, what: what(x), type: '', amount: Number(x.amount) || 0, method: label(PAY_METHODS, x.method) }));
   const insName = useMemo(() => new Map((money$ ? money$.ins : []).map(i => [i.id, [i.name, i.company].filter(Boolean).join(', ')])), [money$]);
-  const paysR = money$ ? payEntries(money$.pays, x => [label(PAY_KINDS, (x as Payment).kind), x.ref].filter(Boolean).join(' · ')) : null;
+  const paysR = money$ ? payEntries(money$.pays, x => [label(PAY_KINDS, (x as Payment).kind), (x as Payment).invoice_id && invNo.get((x as Payment).invoice_id!), x.ref].filter(Boolean).join(' · ')) : null;
   const outsR = money$ ? payEntries(money$.ips, x => insName.get((x as InstallerPayment).installer_id) || 'Installer') : null;
   /** With a date range, the list shows jobs signed or added in it, or with a cost or payment in it. */
   const active = useMemo(() => {

@@ -3,7 +3,7 @@
 // cash / non-cash split, holdback, installers and what was paid to them.
 import { useState } from 'react';
 import { cashOfAgreed, cashPartOf, clientBalance, hstForMethod, hstOf, installerAgreed, installerBalance, money, payHst, r2 } from '@/lib/calc';
-import { PAY_KINDS, PAY_METHODS, type Cost, type Installer, type InstallerProfile, type Job, type PayMethod, type PayKind } from '@/lib/types';
+import { PAY_KINDS, PAY_METHODS, type Cost, type Installer, type InstallerProfile, type Invoice, type Job, type PayMethod, type PayKind, type Payment } from '@/lib/types';
 import Link from 'next/link';
 import { useInstallerProfiles } from '@/hooks/useInstallerProfiles';
 import WsibBadge from '@/components/installers/WsibBadge';
@@ -13,7 +13,7 @@ import TextInput from '@/components/TextInput';
 import NumInput from '@/components/NumInput';
 import CashSplit from '@/components/CashSplit';
 
-type Money = { m: MoneyData; api: MoneyApi; error: string; needsSetup: boolean; thumbs: Record<string, string>; busy: string };
+type Money = { m: MoneyData; api: MoneyApi; error: string; needsSetup: boolean; thumbs: Record<string, string>; busy: string; invoicesNeedSetup?: boolean };
 const photosOf = (mo: Money) => ({ files: mo.m.files, thumbs: mo.thumbs, busy: mo.busy, api: mo.api });
 const SETUP = 'Payments and installers are not set up yet: run supabase/add-payments.sql in Supabase.';
 const today = () => new Date().toISOString().slice(0, 10);
@@ -65,6 +65,17 @@ export function ClientPaymentsPanel({ job, contractTotal, rate, editable, patchJ
   const hstFor = (amount: unknown, method: string) => hstForMethod(amount, method, rate);
   const pct = r2(rate * 100);
   const can = editable && !mo.needsSetup;
+  // The invoices sent to the client, to say which one each payment pays.
+  const sentInv = mo.invoicesNeedSetup ? [] : m.invoices.filter(i => i.direction === 'sent').sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const invTotal = (i: Invoice) => r2(Number(i.amount || 0) + Number(i.hst || 0));
+  const invLeft = (i: Invoice, except?: string) => r2(invTotal(i) - pays.filter(p => p.invoice_id === i.id && p.id !== except).reduce((a, p) => a + Number(p.amount || 0), 0));
+  const invLabel = (i: Invoice) => `#${i.number || '?'} · ${i.date || ''} · ${money(invTotal(i))}${i.status === 'cancelled' ? ' (cancelled)' : ''}`;
+  const pickInvoice = (p: Payment, invoice_id: string | null) => {
+    const inv = sentInv.find(i => i.id === invoice_id);
+    // An empty payment takes what is left on the invoice.
+    const amount = inv && !Number(p.amount) ? Math.max(0, invLeft(inv, p.id)) : undefined;
+    api.patchPayment(p.id, amount !== undefined ? { invoice_id, amount, hst: hstFor(amount, p.method) } : { invoice_id });
+  };
   return (
     <div className="card space-y-3">
       <Head title={`Client payments (${pays.length})`} open={open} setOpen={setOpen} right={<>
@@ -96,7 +107,7 @@ export function ClientPaymentsPanel({ job, contractTotal, rate, editable, patchJ
           <Stat l="HST collected" v={money(b.hstCollected)} sub={`of ${money(b.hstTotal)} HST on the job · none on cash`} />
         </div>
         {pays.length > 0 ? <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead><tr className="text-left text-muted"><th className="py-1 pr-2">Date</th><th className="pr-2">Received (incl. HST)</th><th className="pr-2">HST part</th><th className="pr-2">Method</th><th className="pr-2">For</th><th className="pr-2">Cheque / ref / receipt #</th><th className="pr-2">Note</th><th className="pr-2">Cheque / draft photos</th><th /></tr></thead>
+          <thead><tr className="text-left text-muted"><th className="py-1 pr-2">Date</th><th className="pr-2">Received (incl. HST)</th><th className="pr-2">HST part</th><th className="pr-2">Method</th><th className="pr-2">For</th>{sentInv.length > 0 && <th className="pr-2">Pays invoice</th>}<th className="pr-2">Cheque / ref / receipt #</th><th className="pr-2">Note</th><th className="pr-2">Cheque / draft photos</th><th /></tr></thead>
           <tbody>{pays.map(p => (
             <tr key={p.id} className={`border-t border-line ${p.method === 'cash' ? 'bg-warn-soft/50' : ''}`}>
               <td className="py-1 pr-2"><input type="date" className="input w-36" disabled={!can} value={p.date || ''} onChange={e => api.patchPayment(p.id, { date: e.target.value || today() })} /></td>
@@ -104,13 +115,15 @@ export function ClientPaymentsPanel({ job, contractTotal, rate, editable, patchJ
               <td className="pr-2 text-right text-ink2">{money(payHst(p))}</td>
               <td className="pr-2"><MethodSelect value={p.method} disabled={!can} onChange={method => api.patchPayment(p.id, { method, hst: hstFor(p.amount, method) })} /></td>
               <td className="pr-2"><select className="input w-36" disabled={!can} value={p.kind} onChange={e => api.patchPayment(p.id, { kind: e.target.value as PayKind })}>{PAY_KINDS.map(k => <option key={k.id} value={k.id}>{k.label}</option>)}</select></td>
+              {sentInv.length > 0 && <td className="pr-2"><select className={`input w-56 ${!p.invoice_id ? 'text-muted' : ''}`} disabled={!can} value={p.invoice_id || ''} onChange={e => pickInvoice(p, e.target.value || null)}>
+                <option value="">No invoice</option>{sentInv.map(i => <option key={i.id} value={i.id}>{invLabel(i)}</option>)}</select></td>}
               <td className="pr-2"><TextInput className="w-32" value={p.ref} disabled={!can} onChange={v => api.patchPayment(p.id, { ref: v || null })} /></td>
               <td className="pr-2"><TextInput className="w-40" value={p.note} disabled={!can} onChange={v => api.patchPayment(p.id, { note: v || null })} /></td>
               <td className="pr-2"><PaymentPhotos photos={photosOf(mo)} link={{ payment_id: p.id }} amount={Number(p.amount)} editable={can} /></td>
               <td className="text-right">{can && <button className="text-bad" title="Delete payment" onClick={() => confirm(`Delete the ${money(Number(p.amount))} payment of ${p.date}?`) && api.deletePayment(p.id)}>×</button>}</td>
             </tr>))}</tbody>
         </table></div> : !mo.needsSetup && <div className="text-sm text-muted">No payments yet. Add each amount received, with its date and how it was paid. Past payments can be added with their real date.</div>}
-        <div className="text-xs text-muted">Type what was received, HST included. The HST part is worked out at this job&apos;s {pct}% rate. Cash carries no HST: a cash payment counts in full against the price. Record each payment, with a photo of the cheque, bank draft or receipt where there is one. On a phone, + Photo opens the camera.</div>
+        <div className="text-xs text-muted">Type what was received, HST included. The HST part is worked out at this job&apos;s {pct}% rate. Cash carries no HST: a cash payment counts in full against the price. Record each payment, with a photo of the cheque, bank draft or receipt where there is one, and the invoice it pays: the invoice is marked paid once its payments cover it. On a phone, + Photo opens the camera.</div>
       </>}
     </div>
   );
