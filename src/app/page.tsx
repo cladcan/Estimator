@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
-import { money, slug } from '@/lib/calc';
-import { LINE_TYPES, PAY_KINDS, PAY_METHODS, SCOPES, type Installer, type InstallerPayment, type Job, type Lead, type Payment } from '@/lib/types';
+import { countsFromInvoice, money, slug } from '@/lib/calc';
+import { INVOICE_CATEGORY, INVOICE_KINDS, LINE_TYPES, PAY_KINDS, PAY_METHODS, SCOPES, type Installer, type InstallerPayment, type Invoice, type Job, type Lead, type Payment } from '@/lib/types';
 import { useApp } from '@/components/AuthGate';
 import { exportAll, importFile } from '@/lib/transfer';
 import { dayOf, inRange, isLimited, makeRange, matches, rangePhrase, type Range } from '@/lib/dashboard';
@@ -68,7 +68,7 @@ export default function Home() {
   const setRange = (r: Range) => { setRangeState(r); try { localStorage.setItem(RANGE_KEY, JSON.stringify(r)); } catch { /* ignore */ } };
 
   const load = async () => {
-    const [{ data: r, error }, { data: c }, j, p, ip, ins, co, li] = await Promise.all([
+    const [{ data: r, error }, { data: c }, j, p, ip, ins, co, li, inv] = await Promise.all([
       supabase.from('job_totals').select('*'), supabase.from('category_totals').select('*'),
       fetchAll<JobInfo>((a, b) => supabase.from('jobs').select('*').range(a, b)),
       fetchAll<Payment>((a, b) => supabase.from('payments').select('*').order('date').range(a, b)),
@@ -77,7 +77,10 @@ export default function Home() {
       fetchAll<CostRec>((a, b) => supabase.from('costs').select('id, job_id, name, date, amount, type').range(a, b)),
       // Actuals typed straight on a line (no cost breakdown), e.g. imported jobs, dated by the line's actual date.
       fetchAll<LineRec>((a, b) => supabase.from('lines').select('id, job_id, name, act_date, act_amount, type').eq('kind', 'item').neq('act_amount', 0).range(a, b)),
+      // Paid invoices not matched to a cost entry also count as cost (empty until add-invoice-register.sql is run).
+      fetchAll<Invoice>((a, b) => supabase.from('invoices').select('*').eq('direction', 'received').eq('status', 'paid').range(a, b)),
     ]);
+    const insLabel = new Map(ins.data.map(i => [i.id, [i.name, i.company].filter(Boolean).join(', ')]));
     if (error) setMsg(error.message);
     setRows(r || []); setCats(c || []);
     setInfo(new Map(j.data.map(x => [x.id, x])));
@@ -85,6 +88,9 @@ export default function Home() {
     setCosts([
       ...co.data.map(x => ({ id: x.id, job_id: x.job_id, date: x.date, what: x.name || '', type: x.type || 'Other', amount: Number(x.amount) || 0 })),
       ...li.data.map(x => ({ id: 'l-' + x.id, job_id: x.job_id, date: x.act_date, what: x.name || '', type: x.type || 'Other', amount: Number(x.act_amount) || 0 })),
+      // Every payment to an installer is a cost of the job, before HST.
+      ...(ip.error ? [] : ip.data).map(x => ({ id: 'ip-' + x.id, job_id: x.job_id, date: x.date, what: `Installer: ${insLabel.get(x.installer_id) || 'installer'}`, type: 'Labour', amount: (Number(x.amount) || 0) - (Number(x.hst) || 0) })),
+      ...(inv.error ? [] : inv.data).filter(countsFromInvoice).map(x => ({ id: 'inv-' + x.id, job_id: x.job_id, date: x.paid_date || x.date, what: [INVOICE_KINDS.find(k => k.id === x.kind)?.label, x.party, x.number && '#' + x.number].filter(Boolean).join(' · '), type: INVOICE_CATEGORY[x.kind] || 'Other', amount: Number(x.amount) || 0 })),
     ]);
   };
   useEffect(() => { load(); }, []);

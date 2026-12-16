@@ -133,11 +133,13 @@ export type InstallerPayment = { id: string; job_id: string; installer_id: strin
 
 /** An invoice sent to the client or received from anyone the job pays. amount is before HST; total = amount + hst. */
 export type InvoiceDir = 'sent' | 'received';
-export type InvoiceKind = 'client' | 'supplier' | 'installer' | 'designer' | 'subtrade' | 'other';
+export type InvoiceKind = 'client' | 'supplier' | 'installer' | 'designer' | 'subtrade' | 'shipping' | 'other';
 export const INVOICE_KINDS: { id: InvoiceKind; label: string }[] = [
   { id: 'supplier', label: 'Supplier' }, { id: 'installer', label: 'Installer' }, { id: 'designer', label: 'Designer' },
-  { id: 'subtrade', label: 'Subtrade' }, { id: 'other', label: 'Other' },
+  { id: 'subtrade', label: 'Subtrade' }, { id: 'shipping', label: 'Shipping / delivery' }, { id: 'other', label: 'Other' },
 ];
+/** The cost category a paid invoice counts under when it is not matched to a cost entry. */
+export const INVOICE_CATEGORY: Record<InvoiceKind, LineType> = { client: 'Other', supplier: 'Material', installer: 'Labour', designer: 'Other', subtrade: 'Labour', shipping: 'Delivery', other: 'Other' };
 export type InvoiceStatus = 'unpaid' | 'partial' | 'paid' | 'cancelled';
 export const INVOICE_STATUSES: { id: InvoiceStatus; label: string }[] = [
   { id: 'unpaid', label: 'Unpaid' }, { id: 'partial', label: 'Partly paid' }, { id: 'paid', label: 'Paid' }, { id: 'cancelled', label: 'Cancelled' },

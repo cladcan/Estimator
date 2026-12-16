@@ -230,3 +230,18 @@ export function installerBalance(agreed: number | null | undefined, payments: Pa
 /** Quote a value for a CSV cell. */
 export const csvCell = (v: unknown) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export const toCsv = (rows: unknown[][]) => rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+
+/**
+ * Money paid out for a job that is not already in its cost entries, before HST:
+ *  - every payment to an installer (amount less its HST part);
+ *  - every received invoice marked paid that is not matched to a cost entry, the design cost or an installer.
+ * Together with the cost entries (and line actuals) and the design cost, this is the job's actual cost.
+ * Matched invoices are left out: what they match is counted already.
+ */
+type InvLike = { direction: string; status: string; amount: number | null; cost_id: string | null; for_design: boolean | null; installer_id: string | null };
+export const countsFromInvoice = (i: InvLike) => i.direction === 'received' && i.status === 'paid' && !i.cost_id && !i.for_design && !i.installer_id;
+export function paidOutside(instPays: { amount: number | null; hst?: number | null }[], invoices: InvLike[]) {
+  const installers = r2(instPays.reduce((a, p) => a + z(p.amount) - z(p.hst), 0));
+  const invs = r2(invoices.filter(countsFromInvoice).reduce((a, i) => a + z(i.amount), 0));
+  return { installers, invoices: invs, total: r2(installers + invs) };
+}

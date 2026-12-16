@@ -1,10 +1,11 @@
 'use client';
 // Every invoice of a job: the ones sent to the client and the ones received from suppliers, installers,
 // designers, subtrades or anyone else. Each keeps its number, date, amount before HST, HST, status and
-// photos or PDFs. An invoice is a record only: the actual cost still comes from the cost entries and the
-// design cost, and a received invoice can say which of those it is counted in, so nothing is counted twice.
+// photos or PDFs. A received invoice can be matched to the cost entry or design cost it is already counted in.
+// One that is marked paid and not matched counts in the actual cost by itself (before HST), so every payment
+// for the job is counted, and none twice.
 import { useMemo, useState } from 'react';
-import { clientBalance, money, r2 } from '@/lib/calc';
+import { clientBalance, countsFromInvoice, money, r2 } from '@/lib/calc';
 import { INVOICE_KINDS, INVOICE_STATUSES, type Cost, type Invoice, type InvoiceDir, type InvoiceKind, type InvoiceStatus, type Job, type Line } from '@/lib/types';
 import type { useMoney } from '@/hooks/useMoney';
 import PaymentPhotos from '@/components/job/PaymentPhotos';
@@ -46,7 +47,8 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
   // Received: what has come in, what is still to pay, and what is not yet in the actual cost.
   const recLive = received.filter(live);
   const unpaidRec = recLive.filter(i => i.status === 'unpaid' || i.status === 'partial');
-  const notInCost = recLive.filter(i => !i.cost_id && !i.for_design && !i.installer_id);
+  const direct = recLive.filter(countsFromInvoice);
+  const notInCost = recLive.filter(i => !i.cost_id && !i.for_design && !i.installer_id && i.status !== 'paid');
 
   const lineName = useMemo(() => new Map(lines.map(l => [l.id, l.name])), [lines]);
   const sortedCosts = useMemo(() => [...costs].sort((a, b) => (b.date || '').localeCompare(a.date || '')), [costs]);
@@ -98,8 +100,8 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
         </div> : <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
           <Stat l="Invoices received" v={money(sum(recLive))} sub={`${money(sum(recLive, i => Number(i.amount || 0)))} before HST · ${money(sum(recLive, i => Number(i.hst || 0)))} HST`} />
           <Stat l="Still to pay" v={money(sum(unpaidRec))} tone={unpaidRec.length ? 'warn' : 'ok'} sub={`${unpaidRec.length} unpaid or partly paid`} />
-          <Stat l="Not counted in cost" v={`${notInCost.length}`} tone={notInCost.length ? 'warn' : 'ok'} sub={notInCost.length ? `${money(sum(notInCost, i => Number(i.amount || 0)))} before HST: add a cost entry, then pick it` : 'every invoice is matched'} />
-          <Stat l="HST paid on invoices" v={money(sum(recLive.filter(i => i.status === 'paid'), i => Number(i.hst || 0)))} sub="on invoices marked paid" />
+          <Stat l="Counted from invoices" v={money(sum(direct, i => Number(i.amount || 0)))} sub={`${direct.length} paid, not matched to a cost entry: in the actual cost, before HST`} />
+          <Stat l="Not in cost yet" v={`${notInCost.length}`} tone={notInCost.length ? 'warn' : 'ok'} sub={notInCost.length ? `${money(sum(notInCost, i => Number(i.amount || 0)))} before HST: counts once marked paid` : `${money(sum(recLive.filter(i => i.status === 'paid'), i => Number(i.hst || 0)))} HST paid on invoices`} />
         </div>}
 
         {tab === 'sent' && legacyNo && can && <div className="text-sm text-ink2">The project record has invoice #{legacyNo}. <button className="text-accent underline" onClick={() => api.addInvoice({ direction: 'sent', kind: 'client', party: job.client || null, number: legacyNo, date: job.closed_date || today() })}>Add it here</button> and fill in its amount.</div>}
@@ -124,9 +126,9 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
               <td className="pr-2"><select className={`input w-32 ${STATUS_TONE[i.status]}`} disabled={!can} value={i.status} onChange={e => setStatus(i, e.target.value as InvoiceStatus)}>{INVOICE_STATUSES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></td>
               <td className="pr-2"><input type="date" className="input w-36" disabled={!can || i.status === 'unpaid' || i.status === 'cancelled'} value={i.paid_date || ''} onChange={e => api.patchInvoice(i.id, { paid_date: e.target.value || null })} /></td>
               {tab === 'received' && <td className="pr-2">{i.kind === 'installer' && i.installer_id
-                ? <span className="text-xs text-muted">Installers panel</span>
-                : <select className={`input w-56 ${!i.cost_id && !i.for_design && i.status !== 'cancelled' ? 'text-warn' : ''}`} disabled={!can} value={i.for_design ? 'design' : i.cost_id || ''} onChange={e => setCounted(i, e.target.value)}>
-                    <option value="">Not in costs yet</option>
+                ? <span className="text-xs text-muted">Its payments, in Installers</span>
+                : <select className={`input w-56 ${!i.cost_id && !i.for_design && (i.status === 'unpaid' || i.status === 'partial') ? 'text-warn' : ''}`} disabled={!can} value={i.for_design ? 'design' : i.cost_id || ''} onChange={e => setCounted(i, e.target.value)}>
+                    <option value="">{i.status === 'paid' ? 'This invoice (paid)' : 'Not yet: counts when paid'}</option>
                     <option value="design">Design cost{job.design_fee ? ` · ${money(Number(job.design_fee))}` : ''}</option>
                     {sortedCosts.map(c => <option key={c.id} value={c.id}>{costLabel(c)}</option>)}
                   </select>}</td>}
@@ -141,7 +143,7 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
           : 'No invoices received yet. Add every invoice from suppliers, installers, designers or anyone else, with a photo or PDF of it.'}</div>}
         <div className="text-xs text-muted">{tab === 'sent'
           ? <>Type the amount before HST; the HST is worked out at this job&apos;s {r2(rate * 100)}% rate and can be changed. Money received is still recorded under Client payments.</>
-          : <>An invoice here does not add to the actual cost. Enter the cost on its line as usual (or the design cost in the project record), then pick it under &ldquo;Counted in cost as&rdquo; so the two are matched and nothing is counted twice.</>}</div>
+          : <>A received invoice marked paid counts in the actual cost, before HST. If its cost is already entered on a line (or as the design cost), pick it under &ldquo;Counted in cost as&rdquo; so it is not counted twice. An installer&apos;s invoice is counted through the payments made to that installer.</>}</div>
       </>}
     </div>
   );
