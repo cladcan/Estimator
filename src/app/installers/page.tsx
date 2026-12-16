@@ -68,7 +68,8 @@ export default function InstallersPage() {
           const jobs = links.filter(l => l.profile_id === r.id);
           return (
             <div key={r.id} className="card p-0">
-              <button className="w-full flex flex-wrap items-center gap-2 px-3 py-2 text-left" onClick={() => setOpen(open === r.id ? null : r.id)}>
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <button className="flex flex-1 flex-wrap items-center gap-2 text-left min-w-0" onClick={() => setOpen(open === r.id ? null : r.id)}>
                 <span className="chev text-muted" data-open={open === r.id} aria-hidden="true">▸</span>
                 <span className="font-medium">{r.name || <span className="text-muted">New installer</span>}</span>
                 {r.company && <span className="text-sm text-ink2">{r.company}</span>}
@@ -79,6 +80,11 @@ export default function InstallersPage() {
                   {jobs.length > 0 && <span className="text-xs text-muted">{jobs.length} job{jobs.length > 1 ? 's' : ''}</span>}
                 </span>
               </button>
+              <span className="flex gap-1">
+                <button className="btn-sm" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? 'Close' : canEdit ? 'Edit' : 'View'}</button>
+                {canEdit && <button className="btn-sm text-bad" title="Remove from the list" onClick={() => confirm(`Remove ${r.name || 'this installer'} from the list? Jobs keep the details already copied to them.`) && api.remove(r)}>Remove</button>}
+              </span>
+              </div>
               {open === r.id && <ProfileEditor r={r} api={api} canEdit={canEdit} thumb={r.wsib_path ? thumbs[r.wsib_path] : undefined} jobs={jobs} />}
             </div>
           );
