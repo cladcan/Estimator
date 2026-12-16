@@ -188,6 +188,9 @@ export const hstOf = (gross: unknown, rate: number) => (rate > 0 ? r2(z(gross) *
 
 type PayLike = { amount: number | null; hst?: number | null; method: string; kind?: string };
 
+/** The part of a job's price (before HST) agreed in cash: the whole price when it is all cash. */
+export const cashPartOf = (job: { cash_all?: boolean | null; cash_agreed?: number | null }, contract: number) => (job.cash_all ? contract : z(job.cash_agreed));
+
 /** Cash carries no HST: the HST part of a payment, zero when it was paid in cash. */
 export const payHst = (p: { hst?: number | null; method?: string | null }) => (p.method === 'cash' ? 0 : z(p.hst));
 /** The HST part to store for a payment of gross, by method: none in cash, else worked out at rate. */
@@ -235,13 +238,14 @@ export function clientBalance(contract: number, cashAgreed: number | null | unde
 
 /**
  * What an installer's agreed amount comes to with HST.
- * agreed is the whole amount agreed; agreed_cash is the part of it to be paid in cash, which never carries HST.
+ * agreed is the whole amount agreed; agreed_cash is the part of it to be paid in cash (all of it when cash_all),
+ * which never carries HST.
  * HST applies to the rest only when the installer charges it (has an HST #). The rest is taken as before HST
  * and HST is added at rate, unless agreed_tax_in says the agreed amount already includes HST on the rest.
  */
-export function installerAgreed(ins: { agreed: number | null | undefined; agreed_cash?: number | null; agreed_tax_in?: boolean | null; hst_no?: string | null }, rate: number) {
+export function installerAgreed(ins: { agreed: number | null | undefined; agreed_cash?: number | null; cash_all?: boolean | null; agreed_tax_in?: boolean | null; hst_no?: string | null }, rate: number) {
   const typed = z(ins.agreed), charges = !!(ins.hst_no && ins.hst_no.trim()) && rate > 0;
-  const cash = r2(Math.min(Math.max(0, z(ins.agreed_cash)), Math.max(0, typed)));
+  const cash = r2(Math.min(Math.max(0, ins.cash_all ? typed : z(ins.agreed_cash)), Math.max(0, typed)));
   const rest = r2(typed - cash);
   if (!charges) return { typed, cash, pre: typed, hst: 0, owed: typed, charges };
   if (ins.agreed_tax_in) { const hst = hstOf(rest, rate); return { typed, cash, pre: r2(typed - hst), hst, owed: typed, charges }; }

@@ -19,7 +19,15 @@ update installer_payments set hst = 0 where method = 'cash' and hst <> 0;
 update costs set amount = amount + tax, tax = 0, tax_in = false where method = 'cash' and coalesce(tax, 0) <> 0;
 commit;
 
--- An installer agreement can be part cash (no HST) and part with HST.
---   installers.agreed_cash  the part of the agreed amount to be paid in cash. null/0 = none.
+-- Each agreement says how it is paid: all with HST, all in cash (no HST), or part cash.
+--   jobs.cash_all            true = the whole price is agreed in cash (jobs.cash_agreed is the cash part otherwise)
+--   installers.agreed_cash   the part of the agreed amount to be paid in cash. null/0 = none.
+--   installers.cash_all      true = all of it in cash
+--   invoices.cash_part       received invoices: the part paid in cash, with no HST on it
+--   invoices.cash_all        true = all of it paid in cash
+alter table jobs add column if not exists cash_all boolean not null default false;
 alter table installers add column if not exists agreed_cash numeric;
+alter table installers add column if not exists cash_all boolean not null default false;
+alter table invoices add column if not exists cash_part numeric;
+alter table invoices add column if not exists cash_all boolean not null default false;
 notify pgrst, 'reload schema';

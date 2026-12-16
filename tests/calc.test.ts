@@ -152,6 +152,18 @@ test('installer agreement part cash, part with HST', async () => {
   assert.equal(t.pre, 1000); assert.equal(t.owed, 1078);
 });
 
+test('all-cash agreements: no HST anywhere', async () => {
+  const { installerAgreed, installerBalance, clientBalance, cashPartOf } = await import('../src/lib/calc');
+  const a = installerAgreed({ agreed: 700, cash_all: true, agreed_tax_in: false, hst_no: 'RT1' }, 0.13);
+  assert.equal(a.owed, 700);
+  assert.equal(installerBalance(a, [], 0.13).left, 700);
+  const job = { cash_all: true, cash_agreed: null };
+  const b = clientBalance(5000, cashPartOf(job, 5000), 0.13, null, [{ amount: 2000, hst: 0, method: 'cash' }]);
+  assert.equal(b.owing, 3000);
+  assert.equal(b.hstTotal, 0);
+  assert.equal(cashPartOf({ cash_all: false, cash_agreed: 1200 }, 5000), 1200);
+});
+
 test('actual cost counts cash payments to installers in full', async () => {
   const { paidOutside } = await import('../src/lib/calc');
   assert.equal(paidOutside([{ amount: 791, hst: 91, method: 'cheque' }, { amount: 500, hst: 57.52, method: 'cash' }], []).installers, 1200);

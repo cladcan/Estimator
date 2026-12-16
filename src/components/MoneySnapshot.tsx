@@ -4,13 +4,13 @@
 import { useMemo, useState } from 'react';
 import { inRange, rangePhrase, type Range } from '@/lib/dashboard';
 import { supabase } from '@/lib/supabase';
-import { clientBalance, installerAgreed, installerBalance, money, payHst, r2, toCsv } from '@/lib/calc';
+import { cashPartOf, clientBalance, installerAgreed, installerBalance, money, payHst, r2, toCsv } from '@/lib/calc';
 import { PAY_KINDS, PAY_METHODS, COST_METHODS, type Installer, type InstallerPayment, type Job, type Payment, type Settings } from '@/lib/types';
 import Kpi from '@/components/Kpi';
 import { ArrowDownLeft, ArrowUpRight, CircleDollarSign, Lock } from 'lucide-react';
 
 type JobRow = { id: string; ref: string | null; name: string; client: string | null; started: string | null; contract_total: number };
-type JobMoney = Pick<Job, 'id' | 'tax' | 'cash_agreed' | 'holdback_pct'>;
+type JobMoney = Pick<Job, 'id' | 'tax' | 'cash_agreed' | 'cash_all' | 'holdback_pct'>;
 type CostRow = { id: string; job_id: string; name: string; date: string | null; amount: number; tax: number; method: string | null; type: string | null };
 
 const label = (list: { id: string; label: string }[], id: string | null) => list.find(x => x.id === id)?.label || id || '';
@@ -33,7 +33,7 @@ export default function MoneySnapshot({ jobs, jobInfo, data, range, st }: { jobs
     const rateOf = (id: string) => { const j = jobInfo.get(id); return j?.tax != null && j.tax >= 0 && j.tax < 1 ? Number(j.tax) : st.tax_pct / 100; };
     for (const r of jobs.filter(x => x.started)) {
       const j = jobInfo.get(r.id); const rate = rateOf(r.id);
-      const b = clientBalance(Number(r.contract_total), j?.cash_agreed, rate, j?.holdback_pct, pays.filter(p => p.job_id === r.id));
+      const b = clientBalance(Number(r.contract_total), j ? cashPartOf(j, Number(r.contract_total)) : 0, rate, j?.holdback_pct, pays.filter(p => p.job_id === r.id));
       if (!(Number(r.contract_total) > 0)) continue;
       owing += Math.max(0, b.owing); held += b.holdbackHeld; if (b.owing > 0.005) jobsOwing++;
     }

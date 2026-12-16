@@ -40,6 +40,8 @@ export type Job = {
   started: string | null; started_by: string | null; approved_at: string | null; created_at: string; updated_at: string; updated_by: string | null;
   /** Part of the price (before HST) the client agreed to pay in cash. null/0 = none. */
   cash_agreed?: number | null;
+  /** true = the whole price is agreed in cash, with no HST. */
+  cash_all?: boolean | null;
   /** No longer used: cash never carries HST now (see clientBalance). Kept so old rows load. */
   cash_no_hst?: boolean | null;
   /** Holdback % the client keeps until it is released. null = no holdback. */
@@ -125,7 +127,7 @@ export const PAY_KINDS: { id: PayKind; label: string }[] = [
 export type Payment = { id: string; job_id: string; date: string; amount: number; hst: number; method: PayMethod; kind: PayKind; ref: string | null; note: string | null; created_at?: string; created_by?: string | null };
 export type Installer = {
   id: string; job_id: string; pos: number; name: string; company: string | null; phone: string | null; email: string | null;
-  hst_no: string | null; wsib: string | null; agreed: number | null; agreed_cash?: number | null; agreed_tax_in: boolean; basis: string | null;
+  hst_no: string | null; wsib: string | null; agreed: number | null; agreed_cash?: number | null; cash_all?: boolean | null; agreed_tax_in: boolean; basis: string | null;
   start_date: string | null; end_date: string | null; note: string | null;
 };
 /** Money paid to an installer. amount includes HST if they charged it; hst is that part. */
@@ -147,6 +149,8 @@ export const INVOICE_STATUSES: { id: InvoiceStatus; label: string }[] = [
 export type Invoice = {
   id: string; job_id: string; direction: InvoiceDir; kind: InvoiceKind; party: string | null; installer_id: string | null;
   number: string | null; date: string | null; due_date: string | null; amount: number; hst: number;
+  /** Received invoices: the part of amount paid in cash (no HST on it), or all of it when cash_all. */
+  cash_part?: number | null; cash_all?: boolean | null;
   status: InvoiceStatus; paid_date: string | null;
   /** Where a received invoice is already counted in the actual cost: a cost entry, or the design cost. */
   cost_id: string | null; for_design: boolean; note: string | null; created_at?: string; created_by?: string | null;
