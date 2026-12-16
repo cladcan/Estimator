@@ -10,11 +10,11 @@ import { exportAll, importFile } from '@/lib/transfer';
 import { dayOf, inRange, isLimited, makeRange, matches, rangePhrase, type Range } from '@/lib/dashboard';
 import MoneySnapshot, { type MoneyData } from '@/components/MoneySnapshot';
 import DashFilter from '@/components/DashFilter';
-import ColumnFilters from '@/components/ColumnFilters';
+import ColumnFilters, { FilterChips } from '@/components/ColumnFilters';
 import { activeCols, passes, type ColFilters, type ColValues } from '@/lib/columnFilter';
 import ActivityLog, { type Entry } from '@/components/ActivityLog';
 import { Meter, Panel, Stat } from '@/components/Panel';
-import { BadgeCheck, SlidersHorizontal, FileText, PieChart, TriangleAlert, Wallet, Plus } from 'lucide-react';
+import { BadgeCheck, FileText, PieChart, TriangleAlert, Wallet, Plus } from 'lucide-react';
 
 type Row = { id: string; ref: string | null; name: string; client: string | null; estimate_no: string | null; scope: string; started: string | null; quoted: number; budget: number; actual: number; contract_total: number };
 type Cat = { type: string; budget: number; actual: number };
@@ -185,21 +185,24 @@ export default function Home() {
         {canEdit && <button className="btn-primary" onClick={() => setShowNew(true)}><Plus size={16} strokeWidth={2.4} aria-hidden="true" />New estimate</button>}
       </div>
 
-      <DashFilter q={q} setQ={setQ} range={range} setRange={setRange} found={found.length} total={all.length} cols={cfN} onClearCols={() => setCf({})} />
+      <DashFilter q={q} setQ={setQ} range={range} setRange={setRange} found={found.length} total={all.length} cols={cfN} onClearCols={() => setCf({})}
+        open={showCf} onToggle={() => setShowCf(v => !v)} chips={<FilterChips value={cf} onChange={setCf} />}>
+        <ColumnFilters value={cf} onChange={setCf} />
+      </DashFilter>
 
       {rows && rows.length === 0 && isOwner && <div className="card bg-warn-soft text-sm">The database is empty. Use <b>Import data</b> to load an export from the old hub, or start a new estimate.</div>}
 
       <Snapshot s={snap} range={range} />
       </section>
-      <div className="grid lg:grid-cols-3 gap-3 items-start">
-        <MoneySnapshot className="lg:col-span-2" jobs={found} jobInfo={info as Map<string, Job>} data={money$} range={range} st={settings} />
-        <section className="card lg:col-span-1">
+      <div className="grid lg:grid-cols-2 gap-3">
+        <MoneySnapshot jobs={found} jobInfo={info as Map<string, Job>} data={money$} range={range} st={settings} />
+        <section className="card flex flex-col">
           <header className="flex items-center gap-2.5 mb-3">
             <span className="kpi-icon hue-violet" aria-hidden="true"><PieChart size={16} strokeWidth={2.2} /></span>
             <h2 className="label mr-auto">Cost by category</h2>
             {filtered && <span className="panel-tag">{isLimited(range) ? rangePhrase(range) : 'jobs shown'}</span>}
           </header>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-1 gap-x-6 gap-y-2.5">
+          <div className="grid sm:grid-cols-2 gap-x-6 gap-y-3 flex-1 content-around">
             {filtered ? LINE_TYPES.map(t => { const a = catR.get(t) || 0; const pct = catTotal ? a / catTotal * 100 : 0; return (
               <div key={t} className="text-sm"><div className="flex justify-between gap-2"><span>{t}</span><span className="text-ink2 tabular-nums">{money(a, 0)} · {pct.toFixed(0)}% of cost</span></div>
                 <Meter pct={pct} hue="blue" /></div>); })
@@ -217,7 +220,7 @@ export default function Home() {
           <div className="seg-group" role="tablist" aria-label="Show">{([['all', 'All', listed.length], ['est', 'Estimates', estN], ['proj', 'Projects', projN]] as const).map(([k, l, n]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`seg ${tab === k ? 'seg-on' : ''}`}>{l} <span className="text-muted tabular ml-0.5">{n}</span></button>)}</div>
           <label className="text-sm text-ink2 flex items-center gap-1.5">Sort<select className="input w-auto py-1" value={SORTS.some(s => s[0] === sortVal) ? sortVal : ''} onChange={e => { const [k, d] = e.target.value.split(':'); setSort({ k: k as SortKey, dir: Number(d) as 1 | -1 }); }}>
             {!SORTS.some(s => s[0] === sortVal) && <option value="">By column</option>}{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-          <button className={`btn-sm gap-1 ${cfN ? 'btn-sm-on' : ''}`} aria-expanded={showCf} onClick={() => setShowCf(v => !v)}><SlidersHorizontal size={13} aria-hidden="true" />Filter columns{cfN ? ` · ${cfN}` : ''}</button>
+          {cfN > 0 && <span className="text-xs text-muted">{cfN} filter{cfN === 1 ? '' : 's'} on, set at the top</span>}
           {active && <span className="text-xs text-muted">Jobs signed or added {rangePhrase(range)}, or with a cost or payment in it</span>}
           <Link href="/report" className="btn-sm ml-auto">Project report →</Link>
           {canEdit && pickedRows.length > 0 && <>
@@ -226,7 +229,6 @@ export default function Home() {
             <button className="btn text-bad!" onClick={() => setToDelete(pickedRows)}>Delete selected…</button>
           </>}
         </div>
-        {(showCf || cfN > 0) && <ColumnFilters value={cf} onChange={setCf} open={showCf} onOpen={() => setShowCf(true)} shown={listed.length} />}
         <table className="w-full">
           <thead className="border-b"><tr>
             {canEdit && <th className="th w-8">{pickable.length > 0 && <input type="checkbox" aria-label="Select all estimates" checked={pickable.every(r => picked.has(r.id))} onChange={e => setPicked(e.target.checked ? new Set(pickable.map(r => r.id)) : new Set())} />}</th>}
@@ -276,6 +278,12 @@ function snapshot(all: Row[], info: Map<string, JobInfo>, range: Range, costsR: 
   const quotedOpen = sum(est, r => r.quoted);
   const stale = est.filter(r => { const u = info.get(r.id)?.updated_at; return u ? now - +new Date(u) > 30 * DAY : false; });
   const over = proj.filter(r => Number(r.budget) > 0 && Number(r.actual) > Number(r.budget));
+  /** "15 Pine Rd, 17 Spruce Dr and 2 more", worst first. */
+  const names = (rs: Row[]) => { const by = [...rs].sort((a, b) => Number(b.actual) / Number(b.budget) - Number(a.actual) / Number(a.budget)).map(r => r.name);
+    return by.length > 3 ? `${by.slice(0, 3).join(', ')} and ${by.length - 3} more` : by.join(', '); };
+  const oldestDay = est.map(r => dayOf(info.get(r.id)?.created_at)).filter(Boolean).sort()[0] || null;
+  const oldestDays = oldestDay ? Math.max(0, Math.floor((now - +new Date(oldestDay + 'T00:00:00')) / DAY)) : null;
+  const near = proj.filter(r => Number(r.budget) > 0 && Number(r.actual) >= 0.9 * Number(r.budget) && Number(r.actual) <= Number(r.budget));
   const earned = sum(proj, r => { const b = Number(r.budget); return b > 0 ? Number(r.contract_total) * Math.min(1, Number(r.actual) / b) : 0; });
   // Won in the range: by contract signed date, or the day it was started in the app when that's missing.
   const won = proj.filter(r => inRange(info.get(r.id)?.contract_signed || dayOf(r.started), range));
@@ -291,7 +299,8 @@ function snapshot(all: Row[], info: Map<string, JobInfo>, range: Range, costsR: 
     added: added.length, addedQuoted: sum(added, r => r.quoted), addedWon, winRate: added.length ? addedWon / added.length * 100 : NaN,
     contract, budget, actual, left: budget - actual, spentPct: budget ? actual / budget * 100 : NaN,
     wonCount: won.length, wonValue, profit: pContract - pBudget, marginPct: pContract ? (pContract - pBudget) / pContract * 100 : NaN, unpriced,
-    earned, overCount: over.length, costR, costCount: costsR.length, limited: isLimited(range),
+    earned, overCount: over.length, nearCount: near.length, oldestDays,
+    overNames: names(over), nearNames: names(near), costR, costCount: costsR.length, limited: isLimited(range),
   };
 }
 
@@ -308,9 +317,11 @@ function Snapshot({ s, range }: { s: Snap; range: Range }) {
         <Stat label="Win rate" value={pctStr(s.winRate)} note={`${s.addedWon} of ${plural(s.added, 'job')} added ${when} became projects`}>
           <Meter pct={s.winRate} hue="blue" />
         </Stat>
+        {s.oldestDays !== null && <Stat label="Oldest estimate waiting" value={plural(s.oldestDays, 'day')} tone={s.oldestDays > 30 ? 'warn' : undefined} note="since it was added" />}
       </Panel>
       <Panel icon={BadgeCheck} hue="green" title="Contracts won" tag={tag} label={`Contract value won ${when}`} value={money(s.wonValue, 0)}
         sub={`${plural(s.wonCount, 'project')} by contract signed date · incl. issued change orders`}>
+        <Stat label="Average contract" value={s.wonCount ? money(s.wonValue / s.wonCount, 0) : '–'} note={`across ${plural(s.wonCount, 'project')} won ${when}`} />
         <Stat label="Expected profit" value={money(s.profit, 0)} tone={s.profit < 0 ? 'bad' : 'ok'}
           note={`${pctStr(s.marginPct)} margin over budget${s.unpriced ? ` · ${s.unpriced} with no contract price left out` : ''}`} />
         {s.limited && <Stat label="Running today" value={plural(s.projCount, 'project')} note={`${money(s.contract, 0)} contract value`} />}
@@ -326,7 +337,8 @@ function Snapshot({ s, range }: { s: Snap; range: Range }) {
           <Meter pct={s.spentPct} budget />
         </Stat>}
         <Stat label="Budget left" value={money(s.left, 0)} tone={s.left < 0 ? 'bad' : undefined} />
-        <Stat label="Over budget" value={plural(s.overCount, 'project')} tone={s.overCount ? 'bad' : 'ok'} />
+        <Stat label="Over budget" value={plural(s.overCount, 'project')} tone={s.overCount ? 'bad' : 'ok'} note={s.overNames || 'none over budget'} />
+        <Stat label="Close to budget" value={plural(s.nearCount, 'project')} tone={s.nearCount ? 'warn' : undefined} note={`90–100% of budget spent${s.nearNames ? ` · ${s.nearNames}` : ''}`} />
       </Panel>
     </div>
   );
