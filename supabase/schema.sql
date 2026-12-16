@@ -238,6 +238,21 @@ create table if not exists installers (
   created_at timestamptz default now(), created_by text default (auth.jwt() ->> 'email')
 );
 create index if not exists installers_job on installers(job_id);
+-- The installer directory: each installer once, with their WSIB certificate (see add-installer-directory.sql).
+create table if not exists installer_profiles (
+  id text primary key,
+  name text not null default '',
+  company text, phone text, email text, address text,
+  expertise text,                     -- what they do, e.g. ACM panels, siding, flashing
+  hst_no text,
+  wsib_no text, wsib_expiry date,
+  wsib_path text, wsib_name text, wsib_mime text,
+  note text,
+  active boolean not null default true,
+  created_at timestamptz default now(), created_by text default (auth.jwt() ->> 'email')
+);
+alter table installers add column if not exists profile_id text references installer_profiles(id) on delete set null;
+alter table installers add column if not exists agreed_cash_pct numeric;
 create table if not exists installer_payments (
   id text primary key,
   job_id text not null references jobs(id) on delete cascade,
@@ -357,7 +372,7 @@ group by l.type;
 
 -- ───────── Row-level security ─────────
 do $$ declare t text; begin
-  foreach t in array array['settings','library','brands','suppliers','catalog','catalog_log','leads','jobs','change_orders','sections','phases','lines','costs','attachments','payments','installers','installer_payments'] loop
+  foreach t in array array['settings','library','brands','suppliers','catalog','catalog_log','leads','jobs','change_orders','sections','phases','lines','costs','attachments','payments','installers','installer_payments','installer_profiles'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists read_members on %I', t);
     execute format('drop policy if exists write_editors on %I', t);

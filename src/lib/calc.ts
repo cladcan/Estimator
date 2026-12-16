@@ -181,6 +181,16 @@ export const fmtN = (v: number | null | undefined, dec = 2) => (v === null || v 
 export const newId = (p = '') => p + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
 export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 
+// ───── Installer WSIB clearance ─────
+/** Where an installer's WSIB certificate stands on a given day (YYYY-MM-DD): none on file, expired, expiring within `soon` days, or valid. */
+export type WsibState = 'none' | 'expired' | 'soon' | 'ok';
+export function wsibStatus(expiry: string | null | undefined, today = new Date().toISOString().slice(0, 10), soon = 30): { state: WsibState; days: number | null } {
+  if (!expiry) return { state: 'none', days: null };
+  const days = Math.round((Date.parse(expiry + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
+  if (!Number.isFinite(days)) return { state: 'none', days: null };
+  return { state: days < 0 ? 'expired' : days <= soon ? 'soon' : 'ok', days };
+}
+
 // ───── Money in and out: client payments, the agreed cash split, holdback, installers ─────
 
 /** The HST part of an amount that includes HST, at rate (a fraction like 0.13). */
@@ -236,16 +246,21 @@ export function clientBalance(contract: number, cashAgreed: number | null | unde
   };
 }
 
+/** The cash part of an agreed amount: a percentage of it when agreed_cash_pct is set, else the dollar amount typed. */
+export const cashOfAgreed = (agreed: unknown, cash: number | null | undefined, pct: number | null | undefined) =>
+  pct != null && Number.isFinite(Number(pct)) ? r2(z(agreed) * Number(pct) / 100) : z(cash);
+
 /**
  * What an installer's agreed amount comes to with HST.
  * agreed is the whole amount agreed; agreed_cash is the part of it to be paid in cash (all of it when cash_all),
+ * or agreed_cash_pct percent of it when the cash part was agreed as a percentage,
  * which never carries HST.
  * HST applies to the rest only when the installer charges it (has an HST #). The rest is taken as before HST
  * and HST is added at rate, unless agreed_tax_in says the agreed amount already includes HST on the rest.
  */
-export function installerAgreed(ins: { agreed: number | null | undefined; agreed_cash?: number | null; cash_all?: boolean | null; agreed_tax_in?: boolean | null; hst_no?: string | null }, rate: number) {
+export function installerAgreed(ins: { agreed: number | null | undefined; agreed_cash?: number | null; agreed_cash_pct?: number | null; cash_all?: boolean | null; agreed_tax_in?: boolean | null; hst_no?: string | null }, rate: number) {
   const typed = z(ins.agreed), charges = !!(ins.hst_no && ins.hst_no.trim()) && rate > 0;
-  const cash = r2(Math.min(Math.max(0, ins.cash_all ? typed : z(ins.agreed_cash)), Math.max(0, typed)));
+  const cash = r2(Math.min(Math.max(0, ins.cash_all ? typed : cashOfAgreed(typed, ins.agreed_cash, ins.agreed_cash_pct)), Math.max(0, typed)));
   const rest = r2(typed - cash);
   if (!charges) return { typed, cash, pre: typed, hst: 0, owed: typed, charges };
   if (ins.agreed_tax_in) { const hst = hstOf(rest, rate); return { typed, cash, pre: r2(typed - hst), hst, owed: typed, charges }; }

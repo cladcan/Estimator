@@ -128,7 +128,21 @@ export type Payment = { id: string; job_id: string; date: string; amount: number
 export type Installer = {
   id: string; job_id: string; pos: number; name: string; company: string | null; phone: string | null; email: string | null;
   hst_no: string | null; wsib: string | null; agreed: number | null; agreed_cash?: number | null; cash_all?: boolean | null; agreed_tax_in: boolean; basis: string | null;
+  /** The cash part as a percentage of the agreed amount, when it was agreed that way (agreed_cash then follows it). */
+  agreed_cash_pct?: number | null;
+  /** The installer in the directory this job's installer was picked from. */
+  profile_id?: string | null;
   start_date: string | null; end_date: string | null; note: string | null;
+};
+/** An installer in the directory: who they are and their WSIB clearance, kept once and picked on each job. */
+export type InstallerProfile = {
+  id: string; name: string; company: string | null; phone: string | null; email: string | null; address: string | null;
+  /** What they do, e.g. ACM panels, siding, flashing. */
+  expertise: string | null;
+  hst_no: string | null; wsib_no: string | null; wsib_expiry: string | null;
+  /** The current WSIB certificate (photo or PDF) in the private "invoices" bucket, under installers/<id>/. */
+  wsib_path: string | null; wsib_name: string | null; wsib_mime: string | null;
+  note: string | null; active: boolean; created_at?: string; created_by?: string | null;
 };
 /** Money paid to an installer. amount includes HST if they charged it; hst is that part. */
 export type InstallerPayment = { id: string; job_id: string; installer_id: string; date: string; amount: number; hst: number; method: PayMethod; ref: string | null; note: string | null };

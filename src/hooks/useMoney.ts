@@ -10,7 +10,7 @@ import type { Attachment, Installer, InstallerPayment, Invoice, Payment } from '
 export type MoneyData = { payments: Payment[]; installers: Installer[]; instPays: InstallerPayment[]; files: Attachment[]; invoices: Invoice[] };
 const EMPTY: MoneyData = { payments: [], installers: [], instPays: [], files: [], invoices: [] };
 const BUCKET = 'invoices';
-const safeName = (n: string) => n.replace(/[^\w.\- ]+/g, '_').slice(-120) || 'file';
+export const safeName = (n: string) => n.replace(/[^\w.\- ]+/g, '_').slice(-120) || 'file';
 export type PhotoLink = { payment_id?: string; installer_payment_id?: string; cost_id?: string; for_design?: boolean; invoice_id?: string };
 const missing = (m: string) => /relation|does not exist|schema cache|column/i.test(m);
 
@@ -69,8 +69,8 @@ export function useMoney(jobId: string) {
     },
     patchPayment: (id: string, p: Partial<Payment>) => { setM(x => ({ ...x, payments: x.payments.map(r => r.id === id ? { ...r, ...p } : r) })); return write(supabase.from('payments').update(p).eq('id', id)); },
     deletePayment: async (id: string) => { await dropFiles(f => f.payment_id === id); setM(x => ({ ...x, payments: x.payments.filter(r => r.id !== id) })); return write(supabase.from('payments').delete().eq('id', id)); },
-    addInstaller: () => {
-      const row: Installer = { id: newId('ins'), job_id: jobId, pos: Date.now(), name: '', company: null, phone: null, email: null, hst_no: null, wsib: null, agreed: null, agreed_tax_in: false, basis: null, start_date: null, end_date: null, note: null };
+    addInstaller: (p: Partial<Installer> = {}) => {
+      const row: Installer = { id: newId('ins'), job_id: jobId, pos: Date.now(), name: '', company: null, phone: null, email: null, hst_no: null, wsib: null, agreed: null, agreed_tax_in: false, basis: null, start_date: null, end_date: null, note: null, ...p };
       setM(x => ({ ...x, installers: [...x.installers, row] })); return write(supabase.from('installers').insert(row));
     },
     patchInstaller: (id: string, p: Partial<Installer>) => { setM(x => ({ ...x, installers: x.installers.map(r => r.id === id ? { ...r, ...p } : r) })); return write(supabase.from('installers').update(p).eq('id', id)); },
@@ -146,7 +146,7 @@ export type Photos = { files: Attachment[]; thumbs: Record<string, string>; busy
 export const isImage = (a: Pick<Attachment, 'mime' | 'name'>) => (a.mime ? a.mime.startsWith('image/') : /\.(jpe?g|png|webp|gif|heic)$/i.test(a.name));
 
 /** Phone photos are often 4–12 MB. Scale them to at most 2400 px on the long side (a cheque stays easy to read) and save as JPEG. */
-async function shrinkImage(file: File): Promise<File> {
+export async function shrinkImage(file: File): Promise<File> {
   if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) || typeof createImageBitmap === 'undefined') return file;
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });

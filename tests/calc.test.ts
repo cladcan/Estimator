@@ -152,6 +152,25 @@ test('installer agreement part cash, part with HST', async () => {
   assert.equal(t.pre, 1000); assert.equal(t.owed, 1078);
 });
 
+test('installer agreement with the cash part as a percentage', async () => {
+  const { installerAgreed, installerBalance } = await import('../src/lib/calc');
+  // 10,000 agreed, 30% of it in cash: 3,000 cash + 7,000 + 910 HST = 10,910.
+  const a = installerAgreed({ agreed: 10000, agreed_cash_pct: 30, agreed_cash: 999, agreed_tax_in: false, hst_no: 'RT1' }, 0.13);
+  assert.deepEqual(a, { typed: 10000, cash: 3000, pre: 10000, hst: 910, owed: 10910, charges: true });
+  assert.deepEqual(installerBalance(a, [], 0.13), { agreed: 10910, paid: 0, paidCash: 0, hst: 0, left: 10910, cashLeft: 3000, otherLeft: 7910 });
+  // Same deal as a dollar amount.
+  assert.equal(installerAgreed({ agreed: 10000, agreed_cash: 3000, agreed_tax_in: false, hst_no: 'RT1' }, 0.13).owed, 10910);
+});
+
+test('WSIB certificate status by expiry date', async () => {
+  const { wsibStatus } = await import('../src/lib/calc');
+  assert.deepEqual(wsibStatus(null, '2026-12-16'), { state: 'none', days: null });
+  assert.deepEqual(wsibStatus('2026-12-15', '2026-12-16'), { state: 'expired', days: -1 });
+  assert.deepEqual(wsibStatus('2026-12-16', '2026-12-16'), { state: 'soon', days: 0 });
+  assert.deepEqual(wsibStatus('2027-01-15', '2026-12-16'), { state: 'soon', days: 30 });
+  assert.deepEqual(wsibStatus('2027-01-16', '2026-12-16'), { state: 'ok', days: 31 });
+});
+
 test('all-cash agreements: no HST anywhere', async () => {
   const { installerAgreed, installerBalance, clientBalance, cashPartOf } = await import('../src/lib/calc');
   const a = installerAgreed({ agreed: 700, cash_all: true, agreed_tax_in: false, hst_no: 'RT1' }, 0.13);
