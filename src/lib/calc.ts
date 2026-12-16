@@ -219,12 +219,25 @@ export function clientBalance(contract: number, cashAgreed: number | null | unde
   };
 }
 
-/** Where a job stands with one installer: agreed (with HST if it included it), paid, left. */
-export function installerBalance(agreed: number | null | undefined, payments: PayLike[]) {
+/**
+ * What an installer's agreed amount comes to with HST.
+ * HST applies only when the installer charges it (has an HST #). Then the agreed amount is taken as
+ * before HST and HST is added at rate, unless taxIn says the agreed amount already includes HST.
+ */
+export function installerAgreed(ins: { agreed: number | null | undefined; agreed_tax_in?: boolean | null; hst_no?: string | null }, rate: number) {
+  const typed = z(ins.agreed), charges = !!(ins.hst_no && ins.hst_no.trim()) && rate > 0;
+  if (!charges) return { typed, pre: typed, hst: 0, owed: typed, charges };
+  if (ins.agreed_tax_in) { const hst = hstOf(typed, rate); return { typed, pre: r2(typed - hst), hst, owed: typed, charges }; }
+  const hst = r2(typed * rate);
+  return { typed, pre: typed, hst, owed: r2(typed + hst), charges };
+}
+
+/** Where a job stands with one installer: owed is the agreed amount with HST (see installerAgreed), paid includes HST, left = owed - paid. */
+export function installerBalance(owed: number | null | undefined, payments: PayLike[]) {
   const paid = r2(payments.reduce((a, p) => a + z(p.amount), 0));
   const paidCash = r2(payments.filter(p => p.method === 'cash').reduce((a, p) => a + z(p.amount), 0));
   const hst = r2(payments.reduce((a, p) => a + z(p.hst), 0));
-  return { agreed: z(agreed), paid, paidCash, hst, left: r2(z(agreed) - paid) };
+  return { agreed: z(owed), paid, paidCash, hst, left: r2(z(owed) - paid) };
 }
 
 /** Quote a value for a CSV cell. */

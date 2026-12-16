@@ -2,7 +2,7 @@
 // The project record (site and client contact; the key dates sit in the job header) and the money in and out of a job: client payments against the agreed
 // cash / non-cash split, holdback, installers and what was paid to them.
 import { useState } from 'react';
-import { clientBalance, hstOf, installerBalance, money, r2 } from '@/lib/calc';
+import { clientBalance, hstOf, installerAgreed, installerBalance, money, r2 } from '@/lib/calc';
 import { PAY_KINDS, PAY_METHODS, type Cost, type Job, type PayMethod, type PayKind } from '@/lib/types';
 import type { MoneyApi, MoneyData } from '@/hooks/useMoney';
 import PaymentPhotos from '@/components/job/PaymentPhotos';
@@ -117,7 +117,8 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
   const [open, setOpen] = useState(true);
   const { m, api } = mo;
   const can = editable && !mo.needsSetup;
-  const totals = installerBalance(m.installers.reduce((a, i) => a + Number(i.agreed || 0), 0), m.instPays);
+  const totals = installerBalance(r2(m.installers.reduce((a, i) => a + installerAgreed(i, rate).owed, 0)), m.instPays);
+  const pct = r2(rate * 100);
   const cashCosts = costs.filter(c => c.method === 'cash');
   const cashCostTotal = r2(cashCosts.reduce((a, c) => a + Number(c.amount || 0) + Number(c.tax || 0), 0));
   const noReceipt = cashCosts.filter(c => !receiptCostIds.has(c.id)).length;
@@ -125,7 +126,7 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
   return (
     <div className="card space-y-3">
       <Head title={`Installers (${m.installers.length})`} open={open} setOpen={setOpen} right={<>
-        {m.installers.length > 0 && <span className="text-sm text-ink2">{money(totals.paid)} paid of {money(totals.agreed)} agreed</span>}
+        {m.installers.length > 0 && <span className="text-sm text-ink2">{money(totals.paid)} paid of {money(totals.agreed)} owed (HST included)</span>}
         {can && <button className="btn ml-auto" onClick={() => api.addInstaller()}>+ Installer</button>}
       </>} />
       {mo.needsSetup && <div className="text-sm text-warn">{SETUP}</div>}
@@ -134,10 +135,16 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
       {open && <>
         {m.installers.map(ins => {
           const pays = m.instPays.filter(p => p.installer_id === ins.id).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-          const b = installerBalance(ins.agreed, pays);
-          const hstFor = (v: number | null) => (ins.hst_no ? hstOf(v, rate) : 0);
+          const ag = installerAgreed(ins, rate);
+          const b = installerBalance(ag.owed, pays);
+          const hstFor = (v: number | null, hstNo = ins.hst_no) => (hstNo && hstNo.trim() ? hstOf(v, rate) : 0);
+          /** Entering or clearing the HST # changes the HST part of the payments already made. */
+          const setHstNo = (v: string) => {
+            api.patchInstaller(ins.id, { hst_no: v || null });
+            if (!!(v && v.trim()) !== ag.charges) for (const p of pays) api.patchInstPay(p.id, { hst: hstFor(p.amount, v) });
+          };
           const field = (label: string, key: 'name' | 'company' | 'phone' | 'email' | 'hst_no' | 'wsib' | 'basis' | 'note', w = '', ph?: string) => (
-            <label className={`text-xs text-muted [&_input]:text-ink flex flex-col gap-0.5 ${w}`}>{label}<TextInput value={ins[key]} placeholder={ph} disabled={!can} onChange={v => api.patchInstaller(ins.id, { [key]: key === 'name' ? v : v || null })} /></label>
+            <label className={`text-xs text-muted [&_input]:text-ink flex flex-col gap-0.5 ${w}`}>{label}<TextInput value={ins[key]} placeholder={ph} disabled={!can} onChange={v => key === 'hst_no' ? setHstNo(v) : api.patchInstaller(ins.id, { [key]: key === 'name' ? v : v || null })} /></label>
           );
           return (
             <div key={ins.id} className="rounded-lg border border-line p-3 space-y-2">
@@ -147,8 +154,8 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
                 {field('Phone', 'phone')}
                 {field('Email', 'email')}
                 {field('HST #', 'hst_no', '', 'if they charge HST')}
-                <label className="text-xs text-muted [&_input]:text-ink flex flex-col gap-0.5">Agreed amount<NumInput value={ins.agreed} disabled={!can} onChange={v => api.patchInstaller(ins.id, { agreed: v })} /></label>
-                <label className="text-xs text-muted [&_input]:text-ink flex items-center gap-1 pb-2"><input type="checkbox" disabled={!can} checked={ins.agreed_tax_in} onChange={e => api.patchInstaller(ins.id, { agreed_tax_in: e.target.checked })} />includes HST</label>
+                <label className="text-xs text-muted [&_input]:text-ink flex flex-col gap-0.5" title="Type the amount as agreed. Leave 'includes HST' unticked when it was agreed before tax: the HST is added for you.">{ag.charges && !ins.agreed_tax_in ? 'Agreed amount (before HST)' : 'Agreed amount'}<NumInput value={ins.agreed} disabled={!can} onChange={v => api.patchInstaller(ins.id, { agreed: v })} /></label>
+                <label className="text-xs text-muted [&_input]:text-ink flex items-center gap-1 pb-2"><input type="checkbox" disabled={!can || !ag.charges} checked={ag.charges && ins.agreed_tax_in} onChange={e => api.patchInstaller(ins.id, { agreed_tax_in: e.target.checked })} />includes HST</label>
                 {field('How it was agreed', 'basis', '', 'e.g. $3.25/SF, lump sum')}
                 <label className="text-xs text-muted [&_input]:text-ink flex flex-col gap-0.5">Started<input type="date" className="input" disabled={!can} value={ins.start_date || ''} onChange={e => api.patchInstaller(ins.id, { start_date: e.target.value || null })} /></label>
                 <label className="text-xs text-muted [&_input]:text-ink flex flex-col gap-0.5">Finished<input type="date" className="input" disabled={!can} value={ins.end_date || ''} onChange={e => api.patchInstaller(ins.id, { end_date: e.target.value || null })} /></label>
@@ -157,9 +164,13 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
                 {can && <div className="text-right lg:col-span-4"><button className="btn-sm text-bad" onClick={() => confirm(`Remove ${ins.name || 'this installer'} and the payments to them?`) && api.deleteInstaller(ins.id)}>Remove installer</button></div>}
               </div>
               <div className="flex flex-wrap gap-4 text-sm">
-                <span>Agreed <b>{money(b.agreed)}</b>{ins.agreed_tax_in ? ' incl. HST' : ins.hst_no ? ' + HST' : ''}</span>
+                {!ag.charges
+                  ? <span>Agreed <b>{money(ag.owed)}</b> <span className="text-muted">· no HST: they have no HST # entered. Enter it if they charge HST.</span></span>
+                  : ins.agreed_tax_in
+                    ? <span>Agreed <b>{money(ag.owed)}</b> incl. HST <span className="text-muted">({money(ag.pre)} + {money(ag.hst)} HST)</span></span>
+                    : <span>Agreed {money(ag.pre)} + {money(ag.hst)} HST ({pct}%) = <b>{money(ag.owed)}</b> to pay</span>}
                 <span>Paid <b>{money(b.paid)}</b>{b.paidCash > 0 ? ` (${money(b.paidCash)} cash)` : ''}</span>
-                <span className={b.left < -0.005 ? 'text-bad' : ''}>Left to pay <b>{money(b.left)}</b>{b.left < -0.005 ? ' · paid more than agreed' : ''}</span>
+                <span className={b.left < -0.005 ? 'text-bad' : b.left < 0.005 && b.paid > 0 ? 'text-ok' : ''}>Left to pay <b>{money(b.left)}</b>{b.left < -0.005 ? ' · paid more than agreed' : b.left < 0.005 && b.paid > 0 ? ' · paid in full' : ''}</span>
                 {b.hst > 0 && <span className="text-muted">HST paid {money(b.hst)}</span>}
               </div>
               {pays.length > 0 && <table className="w-full text-sm max-w-5xl"><thead><tr className="text-left text-muted text-xs"><th className="pr-2">Date</th><th className="pr-2">Paid</th><th className="pr-2">HST part</th><th className="pr-2">Method</th><th className="pr-2">Cheque / ref / invoice #</th><th className="pr-2">Note</th><th className="pr-2">Cheque / draft photos</th><th /></tr></thead>
@@ -184,7 +195,7 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
           {noReceipt + instCashNoReceipt > 0 && <span className="text-warn"> · {noReceipt + instCashNoReceipt} cash payment{noReceipt + instCashNoReceipt > 1 ? 's' : ''} with no receipt on file</span>}
         </div>}
         {totals.paid > 0 && installLabour > 0 && <div className="text-sm text-warn">The install sections also have {money(installLabour)} of labour entered. Payments to installers now count in the actual cost by themselves, so if that labour is the same money paid to these installers, remove it from the install lines so it is not counted twice.</div>}
-        <div className="text-xs text-muted">Every payment to an installer counts in the job&apos;s actual cost, before HST. Don&apos;t also enter it as a cost on an install line. HST is counted on a payment only when the installer has an HST #.</div>
+        <div className="text-xs text-muted">Every payment to an installer counts in the job&apos;s actual cost, before HST. Don&apos;t also enter it as a cost on an install line. Type the agreed amount as it was agreed: tick &ldquo;includes HST&rdquo; only when that number already has the HST in it, otherwise {pct}% HST is added to it. HST applies only when the installer has an HST #. Type payments as paid, HST included.</div>
       </>}
     </div>
   );
