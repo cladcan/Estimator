@@ -6,8 +6,7 @@ import { inRange, rangePhrase, type Range } from '@/lib/dashboard';
 import { supabase } from '@/lib/supabase';
 import { cashPartOf, clientBalance, installerAgreed, installerBalance, money, payHst, r2, toCsv } from '@/lib/calc';
 import { PAY_KINDS, PAY_METHODS, COST_METHODS, type Installer, type InstallerPayment, type Job, type Payment, type Settings } from '@/lib/types';
-import Kpi from '@/components/Kpi';
-import { ArrowDownLeft, ArrowUpRight, CircleDollarSign, Lock } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Banknote, CircleDollarSign, Download, Lock } from 'lucide-react';
 
 type JobRow = { id: string; ref: string | null; name: string; client: string | null; started: string | null; contract_total: number };
 type JobMoney = Pick<Job, 'id' | 'tax' | 'cash_agreed' | 'cash_all' | 'holdback_pct'>;
@@ -18,7 +17,7 @@ const label = (list: { id: string; label: string }[], id: string | null) => list
 export type MoneyData = { pays: Payment[]; ips: InstallerPayment[]; ins: Installer[] };
 
 /** Money in and out for the jobs in view: payments and installer payments inside the range, and what is owing now. */
-export default function MoneySnapshot({ jobs, jobInfo, data, range, st }: { jobs: JobRow[]; jobInfo: Map<string, JobMoney>; data: MoneyData | null | false; range: Range; st: Settings }) {
+export default function MoneySnapshot({ jobs, jobInfo, data, range, st, className = '' }: { className?: string; jobs: JobRow[]; jobInfo: Map<string, JobMoney>; data: MoneyData | null | false; range: Range; st: Settings }) {
   const [msg, setMsg] = useState('');
   const ready = data === false ? false : data ? true : null;
   const ids = useMemo(() => new Set(jobs.map(j => j.id)), [jobs]);
@@ -66,19 +65,25 @@ export default function MoneySnapshot({ jobs, jobInfo, data, range, st }: { jobs
 
   if (ready === false) return null;
   const when = rangePhrase(range);
-  const tiles = [
-    { i: ArrowDownLeft, l: `Received ${when}`, v: money(s.inR, 0), sub: `${s.inRCount} payment${s.inRCount === 1 ? '' : 's'} · ${money(s.inRCash, 0)} in cash` },
-    { i: CircleDollarSign, l: 'Owing on projects', v: money(s.owing, 0), sub: `${s.jobsOwing} project${s.jobsOwing === 1 ? '' : 's'} with a balance today · HST included` },
-    { i: Lock, l: 'Holdback held by clients', v: money(s.held, 0), sub: 'as of today' },
-    { i: ArrowUpRight, l: `Paid to installers ${when}`, v: money(s.outR, 0), sub: `${money(s.outRCash, 0)} in cash · ${money(s.instLeft, 0)} still to pay on agreements` },
+  const tiles: { i: typeof Lock; l: string; v: string; sub: string; dir?: 'in' | 'out' }[] = [
+    { i: ArrowDownLeft, l: `Received ${when}`, v: money(s.inR, 0), sub: `${s.inRCount} payment${s.inRCount === 1 ? '' : 's'} · ${money(s.inRCash, 0)} in cash`, dir: 'in' },
+    { i: CircleDollarSign, l: 'Owing to us today', v: money(s.owing, 0), sub: `${s.jobsOwing} project${s.jobsOwing === 1 ? '' : 's'} with a balance · HST incl.` },
+    { i: Lock, l: 'Holdback held today', v: money(s.held, 0), sub: 'kept back by clients' },
+    { i: ArrowUpRight, l: `Paid to installers ${when}`, v: money(s.outR, 0), sub: `${money(s.outRCash, 0)} in cash · ${money(s.instLeft, 0)} still to pay`, dir: 'out' },
   ];
   return (
-    <div className="card space-y-2">
-      <div className="flex flex-wrap items-center gap-2"><h2 className="label mr-auto">Money in and out</h2>{msg && <span className="text-sm text-muted">{msg}</span>}
-        <button className="btn" disabled={!ready} onClick={exportCsv} title="Every client payment, installer payment and cost with a payment method in the jobs and dates shown, for Wave or the accountant">Export payments (CSV)</button></div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        {tiles.map(t => <Kpi key={t.l} icon={t.i} hue="teal" label={t.l} value={ready ? t.v : '…'} sub={ready ? t.sub : undefined} />)}
+    <section className={`card ${className}`}>
+      <header className="flex flex-wrap items-center gap-2.5 mb-3">
+        <span className="kpi-icon hue-teal" aria-hidden="true"><Banknote size={16} strokeWidth={2.2} /></span>
+        <h2 className="label mr-auto">Money in and out</h2>{msg && <span className="text-sm text-muted">{msg}</span>}
+        <button className="btn-sm gap-1" disabled={!ready} onClick={exportCsv} title="Every client payment, installer payment and cost with a payment method in the jobs and dates shown, for Wave or the accountant"><Download size={13} aria-hidden="true" />Export CSV</button></header>
+      <div className="money-row">
+        {tiles.map(t => <div key={t.l}>
+          <div className="flex items-center gap-1.5 text-sm text-ink2"><t.i size={14} className={t.dir === 'in' ? 'text-ok' : t.dir === 'out' ? 'text-bad' : 'text-muted'} aria-hidden="true" />{t.l}</div>
+          <div className="money-value">{ready ? t.v : '…'}</div>
+          {ready && <div className="kpi-sub">{t.sub}</div>}
+        </div>)}
       </div>
-    </div>
+    </section>
   );
 }

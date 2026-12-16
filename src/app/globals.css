@@ -228,6 +228,30 @@
   .kpi-grid > .kpi { background: var(--surface); box-shadow: var(--shadow-card); }
 
   .meter > div { background-image: linear-gradient(90deg, rgb(255 255 255 / 0), rgb(255 255 255 / 0.3)); }
+
+  /* Home dashboard panels: one headline figure, then a short list of supporting figures. */
+  .panel { display: flex; flex-direction: column; }
+  .panel-tag { font-size: 12px; color: var(--ink2); background: var(--sunk); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; white-space: nowrap; }
+  .panel-label { font-size: 13px; color: var(--ink2); }
+  .panel-value { font-size: 2rem; line-height: 1.1; font-weight: 700; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .panel-stats { margin-top: 14px; border-top: 1px solid var(--line); }
+  .panel-stat { padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .panel-stat:last-child { border-bottom: 0; padding-bottom: 0; }
+  .stat-value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .panel-alert { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; border-radius: 999px; padding: 2px 9px; }
+  .bar-blue { background-color: #3b82f6; } .bar-green { background-color: #10b981; } .bar-amber { background-color: #f59e0b; } .bar-teal { background-color: #14b8a6; }
+  /* Money in and out: four figures side by side, split by hairlines. */
+  .money-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .money-row > div { padding: 10px 14px; border-left: 1px solid var(--line); }
+  .money-row > div:nth-child(2n+1) { border-left: 0; padding-left: 0; }
+  .money-row > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+  @media (min-width: 1024px) {
+    .money-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .money-row > div:nth-child(2n+1) { border-left: 1px solid var(--line); padding-left: 14px; }
+    .money-row > div:first-child { border-left: 0; padding-left: 0; }
+    .money-row > div:nth-child(n+3) { border-top: 0; }
+  }
+  .money-value { font-size: 1.35rem; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 4px; }
 }
 
 @layer components {
