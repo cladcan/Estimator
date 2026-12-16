@@ -127,17 +127,29 @@ test('installer agreed amount: HST added unless it is included, none without an 
   const { installerAgreed, installerBalance } = await import('../src/lib/calc');
   // 700 agreed before HST, paid one cheque of 791: nothing left to pay.
   const a = installerAgreed({ agreed: 700, agreed_tax_in: false, hst_no: '12345 RT0001' }, 0.13);
-  assert.deepEqual(a, { typed: 700, pre: 700, hst: 91, owed: 791, charges: true });
+  assert.deepEqual(a, { typed: 700, cash: 0, pre: 700, hst: 91, owed: 791, charges: true });
   assert.equal(installerBalance(a, [{ amount: 791, hst: 91, method: 'cheque' }], 0.13).left, 0);
   // Paid 700 in cash: no HST, also nothing left.
   assert.equal(installerBalance(a, [{ amount: 700, hst: 80.53, method: 'cash' }], 0.13).left, 0);
   // Half in cash, nothing else yet: 350 before HST left, 395.50 with HST.
-  assert.deepEqual(installerBalance(a, [{ amount: 350, hst: 0, method: 'cash' }], 0.13), { agreed: 791, paid: 350, paidCash: 350, hst: 0, left: 395.5 });
-  assert.deepEqual(installerAgreed({ agreed: 791, agreed_tax_in: true, hst_no: '12345' }, 0.13), { typed: 791, pre: 700, hst: 91, owed: 791, charges: true });
+  assert.deepEqual(installerBalance(a, [{ amount: 350, hst: 0, method: 'cash' }], 0.13), { agreed: 791, paid: 350, paidCash: 350, hst: 0, left: 395.5, cashLeft: 0, otherLeft: 395.5 });
+  assert.deepEqual(installerAgreed({ agreed: 791, agreed_tax_in: true, hst_no: '12345' }, 0.13), { typed: 791, cash: 0, pre: 700, hst: 91, owed: 791, charges: true });
   const n = installerAgreed({ agreed: 700, agreed_tax_in: false, hst_no: null }, 0.13);
-  assert.deepEqual(n, { typed: 700, pre: 700, hst: 0, owed: 700, charges: false });
+  assert.deepEqual(n, { typed: 700, cash: 0, pre: 700, hst: 0, owed: 700, charges: false });
   assert.equal(installerBalance(n, [{ amount: 500, hst: 0, method: 'cash' }], 0.13).left, 200);
   assert.equal(installerAgreed({ agreed: 700, agreed_tax_in: false, hst_no: '  ' }, 0.13).owed, 700);
+});
+
+test('installer agreement part cash, part with HST', async () => {
+  const { installerAgreed, installerBalance } = await import('../src/lib/calc');
+  // 1,000 agreed: 400 of it in cash, 600 + HST.
+  const a = installerAgreed({ agreed: 1000, agreed_cash: 400, agreed_tax_in: false, hst_no: 'RT1' }, 0.13);
+  assert.deepEqual(a, { typed: 1000, cash: 400, pre: 1000, hst: 78, owed: 1078, charges: true });
+  assert.deepEqual(installerBalance(a, [], 0.13), { agreed: 1078, paid: 0, paidCash: 0, hst: 0, left: 1078, cashLeft: 400, otherLeft: 678 });
+  assert.equal(installerBalance(a, [{ amount: 400, hst: 0, method: 'cash' }, { amount: 678, hst: 78, method: 'cheque' }], 0.13).left, 0);
+  // Same deal typed with HST in: 400 cash + 678 incl. HST.
+  const t = installerAgreed({ agreed: 1078, agreed_cash: 400, agreed_tax_in: true, hst_no: 'RT1' }, 0.13);
+  assert.equal(t.pre, 1000); assert.equal(t.owed, 1078);
 });
 
 test('actual cost counts cash payments to installers in full', async () => {

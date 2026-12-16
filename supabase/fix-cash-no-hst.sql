@@ -1,5 +1,5 @@
 -- Cash carries no HST.
--- Paste into Supabase → SQL Editor → Run. Safe to run more than once (the second run changes nothing).
+-- Paste into Supabase → SQL Editor → Run, all of it. Safe to run more than once (the second run changes nothing).
 --
 -- From now on the app saves every cash payment with an HST part of 0 and counts it in full.
 -- This brings the payments and costs already entered in line:
@@ -18,3 +18,8 @@ update payments set hst = 0 where method = 'cash' and hst <> 0;
 update installer_payments set hst = 0 where method = 'cash' and hst <> 0;
 update costs set amount = amount + tax, tax = 0, tax_in = false where method = 'cash' and coalesce(tax, 0) <> 0;
 commit;
+
+-- An installer agreement can be part cash (no HST) and part with HST.
+--   installers.agreed_cash  the part of the agreed amount to be paid in cash. null/0 = none.
+alter table installers add column if not exists agreed_cash numeric;
+notify pgrst, 'reload schema';

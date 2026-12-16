@@ -125,7 +125,7 @@ export const PAY_KINDS: { id: PayKind; label: string }[] = [
 export type Payment = { id: string; job_id: string; date: string; amount: number; hst: number; method: PayMethod; kind: PayKind; ref: string | null; note: string | null; created_at?: string; created_by?: string | null };
 export type Installer = {
   id: string; job_id: string; pos: number; name: string; company: string | null; phone: string | null; email: string | null;
-  hst_no: string | null; wsib: string | null; agreed: number | null; agreed_tax_in: boolean; basis: string | null;
+  hst_no: string | null; wsib: string | null; agreed: number | null; agreed_cash?: number | null; agreed_tax_in: boolean; basis: string | null;
   start_date: string | null; end_date: string | null; note: string | null;
 };
 /** Money paid to an installer. amount includes HST if they charged it; hst is that part. */

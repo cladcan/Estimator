@@ -235,28 +235,35 @@ export function clientBalance(contract: number, cashAgreed: number | null | unde
 
 /**
  * What an installer's agreed amount comes to with HST.
- * HST applies only when the installer charges it (has an HST #). Then the agreed amount is taken as
- * before HST and HST is added at rate, unless taxIn says the agreed amount already includes HST.
+ * agreed is the whole amount agreed; agreed_cash is the part of it to be paid in cash, which never carries HST.
+ * HST applies to the rest only when the installer charges it (has an HST #). The rest is taken as before HST
+ * and HST is added at rate, unless agreed_tax_in says the agreed amount already includes HST on the rest.
  */
-export function installerAgreed(ins: { agreed: number | null | undefined; agreed_tax_in?: boolean | null; hst_no?: string | null }, rate: number) {
+export function installerAgreed(ins: { agreed: number | null | undefined; agreed_cash?: number | null; agreed_tax_in?: boolean | null; hst_no?: string | null }, rate: number) {
   const typed = z(ins.agreed), charges = !!(ins.hst_no && ins.hst_no.trim()) && rate > 0;
-  if (!charges) return { typed, pre: typed, hst: 0, owed: typed, charges };
-  if (ins.agreed_tax_in) { const hst = hstOf(typed, rate); return { typed, pre: r2(typed - hst), hst, owed: typed, charges }; }
-  const hst = r2(typed * rate);
-  return { typed, pre: typed, hst, owed: r2(typed + hst), charges };
+  const cash = r2(Math.min(Math.max(0, z(ins.agreed_cash)), Math.max(0, typed)));
+  const rest = r2(typed - cash);
+  if (!charges) return { typed, cash, pre: typed, hst: 0, owed: typed, charges };
+  if (ins.agreed_tax_in) { const hst = hstOf(rest, rate); return { typed, cash, pre: r2(typed - hst), hst, owed: typed, charges }; }
+  const hst = r2(rest * rate);
+  return { typed, cash, pre: typed, hst, owed: r2(typed + hst), charges };
 }
 
 /**
  * Where a job stands with one installer. Payments count against the agreed amount before HST
- * (cash in full, others less their HST part); what is left gets HST added if the installer charges it.
+ * (cash in full, others less their HST part). Of what is left, the cash part still due has no HST;
+ * the rest gets HST added if the installer charges it.
  */
-export function installerBalance(ag: { pre: number; owed: number; charges: boolean }, payments: PayLike[], rate: number) {
+export function installerBalance(ag: { pre: number; owed: number; charges: boolean; cash?: number }, payments: PayLike[], rate: number) {
   const paid = r2(payments.reduce((a, p) => a + z(p.amount), 0));
   const paidCash = r2(payments.filter(p => p.method === 'cash').reduce((a, p) => a + z(p.amount), 0));
   const hst = r2(payments.reduce((a, p) => a + payHst(p), 0));
   const leftPre = r2(ag.pre - (paid - hst));
-  const left = leftPre > 0 && ag.charges ? r2(leftPre * (1 + rate)) : leftPre;
-  return { agreed: ag.owed, paid, paidCash, hst, left };
+  const cashLeft = r2(z(ag.cash) - paidCash);
+  const cashDue = leftPre > 0 ? Math.min(Math.max(0, cashLeft), leftPre) : 0;
+  const otherLeft = leftPre > 0 ? r2((leftPre - cashDue) * (ag.charges ? 1 + rate : 1)) : 0;
+  const left = leftPre > 0 ? r2(cashDue + otherLeft) : leftPre;
+  return { agreed: ag.owed, paid, paidCash, hst, left, cashLeft: r2(cashDue), otherLeft };
 }
 
 /** Quote a value for a CSV cell. */

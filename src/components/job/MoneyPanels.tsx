@@ -154,6 +154,7 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
                 {field('HST #', 'hst_no', '', 'if they charge HST')}
                 <label className="text-xs text-muted [&_input]:text-ink flex flex-col gap-0.5" title="Type the amount as agreed. Leave 'includes HST' unticked when it was agreed before tax: the HST is added for you.">{ag.charges && !ins.agreed_tax_in ? 'Agreed amount (before HST)' : 'Agreed amount'}<NumInput value={ins.agreed} disabled={!can} onChange={v => api.patchInstaller(ins.id, { agreed: v })} /></label>
                 <label className="text-xs text-muted [&_input]:text-ink flex items-center gap-1 pb-2"><input type="checkbox" disabled={!can || !ag.charges} checked={ag.charges && ins.agreed_tax_in} onChange={e => api.patchInstaller(ins.id, { agreed_tax_in: e.target.checked })} />includes HST</label>
+                <label className="text-xs text-muted [&_input]:text-ink flex flex-col gap-0.5" title="The part of the agreed amount to be paid in cash. Cash carries no HST.">Of it in cash (no HST)<NumInput value={ins.agreed_cash ?? null} disabled={!can} placeholder="0.00" onChange={v => api.patchInstaller(ins.id, { agreed_cash: v })} /></label>
                 {field('How it was agreed', 'basis', '', 'e.g. $3.25/SF, lump sum')}
                 <label className="text-xs text-muted [&_input]:text-ink flex flex-col gap-0.5">Started<input type="date" className="input" disabled={!can} value={ins.start_date || ''} onChange={e => api.patchInstaller(ins.id, { start_date: e.target.value || null })} /></label>
                 <label className="text-xs text-muted [&_input]:text-ink flex flex-col gap-0.5">Finished<input type="date" className="input" disabled={!can} value={ins.end_date || ''} onChange={e => api.patchInstaller(ins.id, { end_date: e.target.value || null })} /></label>
@@ -163,12 +164,14 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
               </div>
               <div className="flex flex-wrap gap-4 text-sm">
                 {!ag.charges
-                  ? <span>Agreed <b>{money(ag.owed)}</b> <span className="text-muted">· no HST: they have no HST # entered. Enter it if they charge HST.</span></span>
-                  : ins.agreed_tax_in
-                    ? <span>Agreed <b>{money(ag.owed)}</b> incl. HST <span className="text-muted">({money(ag.pre)} + {money(ag.hst)} HST)</span></span>
-                    : <span>Agreed {money(ag.pre)} + {money(ag.hst)} HST ({pct}%) = <b>{money(ag.owed)}</b> to pay</span>}
+                  ? <span>Agreed <b>{money(ag.owed)}</b>{ag.cash > 0 && <> ({money(ag.cash)} cash)</>} <span className="text-muted">· no HST: they have no HST # entered. Enter it if they charge HST.</span></span>
+                  : ag.cash > 0
+                    ? <span>Agreed {money(ag.cash)} cash (no HST) + {money(r2(ag.pre - ag.cash))} + {money(ag.hst)} HST ({pct}%) = <b>{money(ag.owed)}</b> to pay</span>
+                    : ins.agreed_tax_in
+                      ? <span>Agreed <b>{money(ag.owed)}</b> incl. HST <span className="text-muted">({money(ag.pre)} + {money(ag.hst)} HST)</span></span>
+                      : <span>Agreed {money(ag.pre)} + {money(ag.hst)} HST ({pct}%) = <b>{money(ag.owed)}</b> to pay</span>}
                 <span>Paid <b>{money(b.paid)}</b>{b.paidCash > 0 ? ` (${money(b.paidCash)} cash)` : ''}</span>
-                <span className={b.left < -0.005 ? 'text-bad' : b.left < 0.005 && b.paid > 0 ? 'text-ok' : ''}>Left to pay <b>{money(b.left)}</b>{b.left < -0.005 ? ' · paid more than agreed' : b.left < 0.005 && b.paid > 0 ? ' · paid in full' : ''}</span>
+                <span className={b.left < -0.005 ? 'text-bad' : b.left < 0.005 && b.paid > 0 ? 'text-ok' : ''}>Left to pay <b>{money(b.left)}</b>{b.left < -0.005 ? ' · paid more than agreed' : b.left < 0.005 && b.paid > 0 ? ' · paid in full' : b.cashLeft > 0.005 ? ` (${money(b.cashLeft)} cash · ${money(b.otherLeft)} other)` : ''}</span>
                 {b.hst > 0 && <span className="text-muted">HST paid {money(b.hst)}</span>}
               </div>
               {pays.length > 0 && <table className="w-full text-sm max-w-5xl"><thead><tr className="text-left text-muted text-xs"><th className="pr-2">Date</th><th className="pr-2">Paid</th><th className="pr-2">HST part</th><th className="pr-2">Method</th><th className="pr-2">Cheque / ref / invoice #</th><th className="pr-2">Note</th><th className="pr-2">Cheque / draft photos</th><th /></tr></thead>
@@ -193,7 +196,7 @@ export function InstallersPanel({ rate, editable, money: mo, costs, receiptCostI
           {noReceipt + instCashNoReceipt > 0 && <span className="text-warn"> · {noReceipt + instCashNoReceipt} cash payment{noReceipt + instCashNoReceipt > 1 ? 's' : ''} with no receipt on file</span>}
         </div>}
         {totals.paid > 0 && installLabour > 0 && <div className="text-sm text-warn">The install sections also have {money(installLabour)} of labour entered. Payments to installers now count in the actual cost by themselves, so if that labour is the same money paid to these installers, remove it from the install lines so it is not counted twice.</div>}
-        <div className="text-xs text-muted">Every payment to an installer counts in the job&apos;s actual cost, before HST. Don&apos;t also enter it as a cost on an install line. Type the agreed amount as it was agreed: tick &ldquo;includes HST&rdquo; only when that number already has the HST in it, otherwise {pct}% HST is added to it. HST applies only when the installer has an HST #, and never to cash: a cash payment counts in full against the agreed amount. Type payments as paid, HST included.</div>
+        <div className="text-xs text-muted">Every payment to an installer counts in the job&apos;s actual cost, before HST. Don&apos;t also enter it as a cost on an install line. Type the whole agreed amount and, if part of it is to be paid in cash, that part under &ldquo;Of it in cash&rdquo;. Tick &ldquo;includes HST&rdquo; only when the agreed number already has the HST in it, otherwise {pct}% HST is added to the part not in cash. HST applies only when the installer has an HST #, and never to cash: a cash payment counts in full against the agreed amount. Type payments as paid, HST included.</div>
       </>}
     </div>
   );
