@@ -41,7 +41,7 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
   const rows = tab === 'sent' ? sent : received;
 
   // Sent: what the client has been invoiced against the price and what they have paid.
-  const b = clientBalance(contractTotal, job.cash_agreed, rate, job.holdback_pct, m.payments, !!job.cash_no_hst);
+  const b = clientBalance(contractTotal, job.cash_agreed, rate, job.holdback_pct, m.payments);
   const invoiced = sum(sent.filter(live));
   const unpaidSent = sum(sent.filter(i => i.status === 'unpaid' || i.status === 'partial'));
   // Received: what has come in, what is still to pay, and what is not yet in the actual cost.

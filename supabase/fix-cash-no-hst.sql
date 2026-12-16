@@ -1,0 +1,20 @@
+-- Cash carries no HST.
+-- Paste into Supabase → SQL Editor → Run. Safe to run more than once (the second run changes nothing).
+--
+-- From now on the app saves every cash payment with an HST part of 0 and counts it in full.
+-- This brings the payments and costs already entered in line:
+--   1. client payments in cash:      HST part set to 0 (the amount received stays as typed)
+--   2. installer payments in cash:   HST part set to 0, so the whole amount counts in the actual cost
+--   3. costs paid in cash:           the tax that was taken out is put back into the amount, tax set to 0,
+--                                    so the whole amount counts in the actual cost
+--
+-- Look first (optional): what will change
+--   select 'client' as what, count(*), sum(hst) from payments where method = 'cash' and hst <> 0
+--   union all select 'installer', count(*), sum(hst) from installer_payments where method = 'cash' and hst <> 0
+--   union all select 'cost', count(*), sum(tax) from costs where method = 'cash' and coalesce(tax, 0) <> 0;
+
+begin;
+update payments set hst = 0 where method = 'cash' and hst <> 0;
+update installer_payments set hst = 0 where method = 'cash' and hst <> 0;
+update costs set amount = amount + tax, tax = 0, tax_in = false where method = 'cash' and coalesce(tax, 0) <> 0;
+commit;

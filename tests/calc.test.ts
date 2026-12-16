@@ -71,54 +71,78 @@ test('HST part of an amount that includes HST', async () => {
   assert.equal(hstOf(1000, 0), 0);
 });
 
-test('client balance: agreed cash part, mixed payments, holdback', async () => {
+test('client balance: cash carries no HST, agreed cash part, holdback', async () => {
   const { clientBalance } = await import('../src/lib/calc');
-  // $10,000 before HST, $4,000 of it agreed in cash, 10% holdback.
+  // $10,000 before HST, $4,000 of it agreed in cash, 10% holdback. A stale HST part on a cash payment is ignored.
   const b = clientBalance(10000, 4000, 0.13, 10, [
-    { amount: 2260, hst: 260, method: 'cash', kind: 'deposit' },
+    { amount: 2000, hst: 260, method: 'cash', kind: 'deposit' },
     { amount: 3390, hst: 390, method: 'etransfer', kind: 'progress' },
   ]);
-  assert.equal(b.total, 11300);
-  assert.equal(b.cashTotal, 4520);
+  assert.equal(b.cashTotal, 4000);
   assert.equal(b.otherTotal, 6780);
-  assert.equal(b.received, 5650);
-  assert.equal(b.receivedCash, 2260);
-  assert.equal(b.cashLeft, 2260);
+  assert.equal(b.received, 5390);
+  assert.equal(b.receivedCash, 2000);
+  assert.equal(b.hstCollected, 390);
+  assert.equal(b.leftPre, 5000);
+  assert.equal(b.cashLeft, 2000);
   assert.equal(b.otherLeft, 3390);
-  assert.equal(b.hstCollected, 650);
-  assert.equal(b.owing, 5650);
-  assert.equal(b.holdback, 1130);
-  assert.equal(b.dueNow, 4520);
-  const done = clientBalance(10000, 4000, 0.13, 10, [{ amount: 10170, hst: 0, method: 'cash', kind: 'final' }, { amount: 1130, hst: 0, method: 'cheque', kind: 'holdback' }]);
+  assert.equal(b.owing, 5390);
+  assert.equal(b.total, 10780);
+  assert.equal(b.hstTotal, 780);
+  assert.equal(b.holdback, 1078);
+  assert.equal(b.dueNow, 4312);
+  const done = clientBalance(10000, 4000, 0.13, null, [{ amount: 4000, hst: 0, method: 'cash', kind: 'deposit' }, { amount: 6780, hst: 780, method: 'cheque', kind: 'final' }]);
   assert.equal(done.owing, 0);
-  assert.equal(done.holdbackHeld, 0);
-  assert.equal(done.dueNow, 0);
+  assert.equal(done.total, 10780);
+});
+
+test('cash paid with no cash agreed: counts in full against the price', async () => {
+  const { clientBalance } = await import('../src/lib/calc');
+  // A job priced $30,579.65 before HST: deposit and its reversal, two cash payments, one cheque.
+  const b = clientBalance(30579.65, null, 0.13, null, [
+    { amount: 15255, hst: 1755, method: 'other', kind: 'deposit' },
+    { amount: -15255, hst: -1755, method: 'other', kind: 'other' },
+    { amount: 6800, hst: 782.30, method: 'cash', kind: 'progress' },
+    { amount: 15255, hst: 1755, method: 'other', kind: 'progress' },
+    { amount: 2300, hst: 264.60, method: 'cash', kind: 'progress' },
+  ]);
+  assert.equal(b.received, 24355);
+  assert.equal(b.hstCollected, 1755);
+  assert.equal(b.leftPre, 7979.65);
+  assert.equal(b.owing, 9017);
+  assert.equal(b.total, 33372);
+  assert.equal(b.hstTotal, 2792.35);
 });
 
 test('cash agreed above the price is capped; no holdback', async () => {
   const { clientBalance } = await import('../src/lib/calc');
   const b = clientBalance(1000, 5000, 0.13, null, []);
-  assert.equal(b.cashTotal, 1130);
+  assert.equal(b.cashTotal, 1000);
   assert.equal(b.otherTotal, 0);
   assert.equal(b.holdback, 0);
-  assert.equal(b.dueNow, 1130);
+  assert.equal(b.dueNow, 1000);
 });
 
-test('installer balance', async () => {
-  const { installerBalance } = await import('../src/lib/calc');
-  const b = installerBalance(5000, [{ amount: 2000, hst: 0, method: 'cash' }, { amount: 1000, hst: 115.04, method: 'cheque' }]);
-  assert.deepEqual(b, { agreed: 5000, paid: 3000, paidCash: 2000, hst: 115.04, left: 2000 });
-});
-
-test('installer agreed amount: HST added unless it is included, none without an HST #', async () => {
+test('installer agreed amount: HST added unless it is included, none without an HST #, none on cash', async () => {
   const { installerAgreed, installerBalance } = await import('../src/lib/calc');
   // 700 agreed before HST, paid one cheque of 791: nothing left to pay.
   const a = installerAgreed({ agreed: 700, agreed_tax_in: false, hst_no: '12345 RT0001' }, 0.13);
   assert.deepEqual(a, { typed: 700, pre: 700, hst: 91, owed: 791, charges: true });
-  assert.equal(installerBalance(a.owed, [{ amount: 791, hst: 91, method: 'cheque' }]).left, 0);
+  assert.equal(installerBalance(a, [{ amount: 791, hst: 91, method: 'cheque' }], 0.13).left, 0);
+  // Paid 700 in cash: no HST, also nothing left.
+  assert.equal(installerBalance(a, [{ amount: 700, hst: 80.53, method: 'cash' }], 0.13).left, 0);
+  // Half in cash, nothing else yet: 350 before HST left, 395.50 with HST.
+  assert.deepEqual(installerBalance(a, [{ amount: 350, hst: 0, method: 'cash' }], 0.13), { agreed: 791, paid: 350, paidCash: 350, hst: 0, left: 395.5 });
   assert.deepEqual(installerAgreed({ agreed: 791, agreed_tax_in: true, hst_no: '12345' }, 0.13), { typed: 791, pre: 700, hst: 91, owed: 791, charges: true });
-  assert.deepEqual(installerAgreed({ agreed: 700, agreed_tax_in: false, hst_no: null }, 0.13), { typed: 700, pre: 700, hst: 0, owed: 700, charges: false });
-  assert.deepEqual(installerAgreed({ agreed: 700, agreed_tax_in: false, hst_no: '  ' }, 0.13).owed, 700);
+  const n = installerAgreed({ agreed: 700, agreed_tax_in: false, hst_no: null }, 0.13);
+  assert.deepEqual(n, { typed: 700, pre: 700, hst: 0, owed: 700, charges: false });
+  assert.equal(installerBalance(n, [{ amount: 500, hst: 0, method: 'cash' }], 0.13).left, 200);
+  assert.equal(installerAgreed({ agreed: 700, agreed_tax_in: false, hst_no: '  ' }, 0.13).owed, 700);
+});
+
+test('actual cost counts cash payments to installers in full', async () => {
+  const { paidOutside } = await import('../src/lib/calc');
+  assert.equal(paidOutside([{ amount: 791, hst: 91, method: 'cheque' }, { amount: 500, hst: 57.52, method: 'cash' }], []).installers, 1200);
 });
 
 test('CSV cells are quoted when needed', async () => {
@@ -146,7 +170,7 @@ test('change order cost and suggested price', async () => {
 
 test('cash part agreed with no HST: only the rest carries HST', async () => {
   const { clientBalance } = await import('../src/lib/calc');
-  const b = clientBalance(101000, 20000, 0.13, null, [{ amount: 20000, hst: 0, method: 'cash', kind: 'deposit' }], true);
+  const b = clientBalance(101000, 20000, 0.13, null, [{ amount: 20000, hst: 0, method: 'cash', kind: 'deposit' }]);
   assert.equal(b.cashTotal, 20000);
   assert.equal(b.otherTotal, 91530);
   assert.equal(b.total, 111530);
