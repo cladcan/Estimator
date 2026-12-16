@@ -26,6 +26,7 @@ alter table installer_profiles add column if not exists expertise text;
 create index if not exists installers_profile on installers(profile_id);
 
 -- Same access as jobs: people with Jobs access see the directory, people who can edit jobs can change it.
+grant select, insert, update, delete on installer_profiles to authenticated;
 alter table installer_profiles enable row level security;
 do $$ begin
   execute 'drop policy if exists read_members on installer_profiles';
