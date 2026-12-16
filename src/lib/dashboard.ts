@@ -4,6 +4,9 @@ export type Preset = 'all' | 'month' | 'last_month' | 'quarter' | 'last_quarter'
 /** from / to are inclusive "YYYY-MM-DD" local dates; null means open on that side. */
 export type Range = { preset: Preset; from: string | null; to: string | null };
 
+/** Where the Jobs home and the Transactions page keep the date range picked last. */
+export const RANGE_KEY = 'home-range';
+
 export const PRESETS: { id: Preset; label: string }[] = [
   { id: 'all', label: 'All time' }, { id: 'month', label: 'This month' }, { id: 'last_month', label: 'Last month' },
   { id: 'quarter', label: 'This quarter' }, { id: 'last_quarter', label: 'Last quarter' },
