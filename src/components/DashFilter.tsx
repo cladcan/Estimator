@@ -4,11 +4,12 @@
 import { CalendarRange, Search, X } from 'lucide-react';
 import { PRESETS, makeRange, rangePhrase, type Preset, type Range } from '@/lib/dashboard';
 
-export default function DashFilter({ q, setQ, range, setRange, found, total }: {
+export default function DashFilter({ q, setQ, range, setRange, found, total, cols = 0, onClearCols }: {
   q: string; setQ: (q: string) => void; range: Range; setRange: (r: Range) => void; found: number; total: number;
+  /** How many column filters (on the jobs list) are on: they narrow the jobs here too. */ cols?: number; onClearCols?: () => void;
 }) {
   const pick = (p: Preset) => setRange(p === 'custom' ? { preset: 'custom', from: range.from, to: range.to } : makeRange(p));
-  const on = !!q.trim() || range.preset !== 'all';
+  const on = !!q.trim() || range.preset !== 'all' || cols > 0;
   return (
     <div className="card filter-bar flex flex-wrap items-center gap-2 py-3">
       <label className="relative flex-1 min-w-[240px]">
@@ -28,8 +29,8 @@ export default function DashFilter({ q, setQ, range, setRange, found, total }: {
         <span>to</span>
         <input className="input w-auto py-1.5" type="date" aria-label="To" value={range.to || ''} min={range.from || undefined} onChange={e => setRange({ ...range, to: e.target.value || null })} />
       </div>}
-      {on && <span className="text-sm text-ink2 tabular-nums">{q.trim() ? `${found} of ${total} jobs` : `${total} jobs`} · figures {rangePhrase(range)}</span>}
-      {on && <button className="btn-sm" onClick={() => { setQ(''); setRange(makeRange('all')); }}>Clear filters</button>}
+      {on && <span className="text-sm text-ink2 tabular-nums">{q.trim() || cols ? `${found} of ${total} jobs` : `${total} jobs`}{cols ? ` (${cols} column filter${cols === 1 ? '' : 's'})` : ''} · figures {rangePhrase(range)}</span>}
+      {on && <button className="btn-sm" onClick={() => { setQ(''); setRange(makeRange('all')); onClearCols?.(); }}>Clear filters</button>}
     </div>
   );
 }
