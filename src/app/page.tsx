@@ -13,8 +13,8 @@ import DashFilter from '@/components/DashFilter';
 import ColumnFilters from '@/components/ColumnFilters';
 import { activeCols, passes, type ColFilters, type ColValues } from '@/lib/columnFilter';
 import ActivityLog, { type Entry } from '@/components/ActivityLog';
-import Kpi, { type Hue } from '@/components/Kpi';
-import { BadgeCheck, DollarSign, SlidersHorizontal, FilePlus2, FileText, Gauge, HardHat, PiggyBank, Receipt, TrendingUp, TriangleAlert, Trophy, Wallet, Plus, type LucideIcon } from 'lucide-react';
+import { Meter, Panel, Stat } from '@/components/Panel';
+import { BadgeCheck, SlidersHorizontal, FileText, PieChart, TriangleAlert, Wallet, Plus } from 'lucide-react';
 
 type Row = { id: string; ref: string | null; name: string; client: string | null; estimate_no: string | null; scope: string; started: string | null; quoted: number; budget: number; actual: number; contract_total: number };
 type Cat = { type: string; budget: number; actual: number };
@@ -175,7 +175,7 @@ export default function Home() {
       <section className="hero hero-home space-y-4">
       <div className="hero-head flex flex-wrap items-end gap-2 pt-2 pb-1">
         <div className="mr-auto"><h1 className="hero-title">Jobs</h1>
-          <p className="hero-sub">{new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })}{rows ? ` · ${snap.projCount} project${snap.projCount === 1 ? '' : 's'} running · ${snap.estCount} estimate${snap.estCount === 1 ? '' : 's'} out` : ''}</p></div>
+          <p className="hero-sub">{new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div>
         <span className="text-sm text-ok">{msg}</span>
         <button className="btn" onClick={async () => { setMsg('Exporting…'); try { await exportAll(); setMsg(''); } catch (e) { setMsg(String(e)); } }}>Export all data</button>
         {isOwner && <label className="btn cursor-pointer">Import data<input type="file" accept=".json" className="hidden" onChange={async e => {
@@ -191,18 +191,23 @@ export default function Home() {
 
       <Snapshot s={snap} range={range} />
       </section>
-      <MoneySnapshot jobs={found} jobInfo={info as Map<string, Job>} data={money$} range={range} st={settings} />
-
-      <div className="card">
-        <h2 className="label mb-2">{filtered ? `Project cost by category ${rangePhrase(range)}` : 'Project cost by category'}</h2>
-        <div className="grid md:grid-cols-3 gap-x-6 gap-y-2">
-          {filtered ? LINE_TYPES.map(t => { const a = catR.get(t) || 0; const pct = catTotal ? a / catTotal * 100 : 0; return (
-            <div key={t} className="text-sm"><div className="flex justify-between"><span>{t}</span><span className="text-ink2">{money(a, 0)} · {pct.toFixed(0)}% of cost</span></div>
-              <div className="meter"><div className="bg-info-bar" style={{ width: `${pct}%` }} /></div></div>); })
-          : LINE_TYPES.map(t => { const c = catMap.get(t); const b = Number(c?.budget || 0), a = Number(c?.actual || 0); const pct = b ? a / b * 100 : a ? 100 : 0; return (
-            <div key={t} className="text-sm"><div className="flex justify-between"><span>{t}</span><span className="text-ink2">{money(a, 0)} of {money(b, 0)}</span></div>
-              <div className="meter"><div className={`${pct > 100 ? 'bg-bad-bar' : pct >= 90 ? 'bg-warn-bar' : 'bg-info-bar'}`} style={{ width: `${Math.min(100, pct)}%` }} /></div></div>); })}
-        </div>
+      <div className="grid lg:grid-cols-3 gap-3 items-start">
+        <MoneySnapshot className="lg:col-span-2" jobs={found} jobInfo={info as Map<string, Job>} data={money$} range={range} st={settings} />
+        <section className="card lg:col-span-1">
+          <header className="flex items-center gap-2.5 mb-3">
+            <span className="kpi-icon hue-violet" aria-hidden="true"><PieChart size={16} strokeWidth={2.2} /></span>
+            <h2 className="label mr-auto">Cost by category</h2>
+            {filtered && <span className="panel-tag">{isLimited(range) ? rangePhrase(range) : 'jobs shown'}</span>}
+          </header>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-1 gap-x-6 gap-y-2.5">
+            {filtered ? LINE_TYPES.map(t => { const a = catR.get(t) || 0; const pct = catTotal ? a / catTotal * 100 : 0; return (
+              <div key={t} className="text-sm"><div className="flex justify-between gap-2"><span>{t}</span><span className="text-ink2 tabular-nums">{money(a, 0)} · {pct.toFixed(0)}% of cost</span></div>
+                <Meter pct={pct} hue="blue" /></div>); })
+            : LINE_TYPES.map(t => { const c = catMap.get(t); const b = Number(c?.budget || 0), a = Number(c?.actual || 0); const pct = b ? a / b * 100 : a ? 100 : 0; return (
+              <div key={t} className="text-sm"><div className="flex justify-between gap-2"><span>{t}</span><span className="text-ink2 tabular-nums">{money(a, 0)} <span className="text-muted">of {money(b, 0)}</span></span></div>
+                <Meter pct={pct} budget /></div>); })}
+          </div>
+        </section>
       </div>
 
       {filtered && <ActivityLog costs={costsR} pays={paysR} outs={outsR} jobs={jobLite} range={range} undated={isLimited(range) ? costsIn.filter(e => !e.date).length : 0} />}
@@ -291,38 +296,38 @@ function snapshot(all: Row[], info: Map<string, JobInfo>, range: Range, costsR: 
 }
 
 function Snapshot({ s, range }: { s: Snap; range: Range }) {
-  const when = rangePhrase(range);
-  const groups: { title: string; hue: Hue; tiles: { l: string; v: string; sub?: string; tone?: 'bad' | 'ok'; i: LucideIcon }[] }[] = [
-    { title: 'Sales pipeline', hue: 'blue', tiles: [
-      { i: FileText, l: 'Estimates waiting', v: String(s.estCount), sub: s.staleCount ? `${s.staleCount} untouched for 30+ days` : 'all touched in the last 30 days', tone: s.staleCount ? 'bad' : undefined },
-      { i: DollarSign, l: 'Value of open quotes', v: money(s.quotedOpen, 0), sub: s.estCount ? `avg ${money(s.avgQuote, 0)} per estimate` : undefined },
-      { i: FilePlus2, l: s.limited ? `Jobs added ${when}` : 'Jobs added', v: String(s.added), sub: `${money(s.addedQuoted, 0)} quoted · ${s.addedWon} won` },
-      { i: Trophy, l: 'Win rate', v: pctStr(s.winRate), sub: `${s.addedWon} won of ${s.added} job${s.added === 1 ? '' : 's'} added${s.limited ? ` ${when}` : ''}` },
-    ] },
-    { title: 'What we are achieving', hue: 'green', tiles: [
-      { i: BadgeCheck, l: `Contracts won ${when}`, v: money(s.wonValue, 0), sub: `${s.wonCount} project${s.wonCount === 1 ? '' : 's'} by contract signed date · incl. issued change orders` },
-      { i: TrendingUp, l: 'Expected profit on those', v: money(s.profit, 0), sub: `${pctStr(s.marginPct)} margin on budget${s.unpriced ? ` · ${s.unpriced} with no contract price left out` : ''}`, tone: s.profit < 0 ? 'bad' : 'ok' },
-      { i: HardHat, l: 'Projects running', v: String(s.projCount), sub: `${money(s.contract, 0)} contract value today` },
-      { i: Gauge, l: 'Earned to date', v: money(s.earned, 0), sub: 'contract × % of budget spent' },
-    ] },
-    { title: 'What we are spending', hue: 'amber', tiles: [
-      s.limited
-        ? { i: Receipt, l: `Cost ${when}`, v: money(s.costR, 0), sub: `${s.costCount} cost entr${s.costCount === 1 ? 'y' : 'ies'} by date · before tax` }
-        : { i: Receipt, l: 'Actual cost to date', v: money(s.actual, 0), sub: `${pctStr(s.spentPct)} of budget` },
-      { i: Wallet, l: 'Project budget (cost)', v: money(s.budget, 0), sub: 'projects running today' },
-      { i: PiggyBank, l: 'Budget left', v: money(s.left, 0), tone: s.left < 0 ? 'bad' : undefined },
-      { i: TriangleAlert, l: 'Projects over budget', v: String(s.overCount), tone: s.overCount ? 'bad' : 'ok' },
-    ] },
-  ];
+  const when = rangePhrase(range), tag = s.limited ? when : undefined;
+  const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+  const earnedPct = s.contract ? s.earned / s.contract * 100 : NaN;
   return (
     <div className="grid lg:grid-cols-3 gap-3">
-      {groups.map(g => (
-        <div key={g.title} className="card space-y-2">
-          <h2 className="label">{g.title}</h2>
-          <div className="grid grid-cols-2 gap-2">
-            {g.tiles.map(t => <Kpi key={t.l} icon={t.i} hue={g.hue} label={t.l} value={t.v} sub={t.sub} tone={t.tone} />)}
-          </div>
-        </div>))}
+      <Panel icon={FileText} hue="blue" title="Sales pipeline" label="Open quotes" value={money(s.quotedOpen, 0)}
+        sub={s.estCount ? `${plural(s.estCount, 'estimate')} waiting · avg ${money(s.avgQuote, 0)}` : 'No estimates waiting'}
+        alert={s.staleCount > 0 && <span className="panel-alert bg-bad-soft text-bad"><TriangleAlert size={13} aria-hidden="true" />{s.staleCount} untouched for 30+ days</span>}>
+        <Stat label={`Jobs added ${when}`} value={String(s.added)} note={`${money(s.addedQuoted, 0)} quoted`} />
+        <Stat label="Win rate" value={pctStr(s.winRate)} note={`${s.addedWon} of ${plural(s.added, 'job')} added ${when} became projects`}>
+          <Meter pct={s.winRate} hue="blue" />
+        </Stat>
+      </Panel>
+      <Panel icon={BadgeCheck} hue="green" title="Contracts won" tag={tag} label={`Contract value won ${when}`} value={money(s.wonValue, 0)}
+        sub={`${plural(s.wonCount, 'project')} by contract signed date · incl. issued change orders`}>
+        <Stat label="Expected profit" value={money(s.profit, 0)} tone={s.profit < 0 ? 'bad' : 'ok'}
+          note={`${pctStr(s.marginPct)} margin over budget${s.unpriced ? ` · ${s.unpriced} with no contract price left out` : ''}`} />
+        {s.limited && <Stat label="Running today" value={plural(s.projCount, 'project')} note={`${money(s.contract, 0)} contract value`} />}
+        <Stat label="Work done" value={money(s.earned, 0)} note={`${pctStr(earnedPct)} of ${money(s.contract, 0)} running contract value, by budget spent`}>
+          <Meter pct={earnedPct} hue="green" />
+        </Stat>
+      </Panel>
+      <Panel icon={Wallet} hue="amber" title="Budget and cost" tag={tag}
+        label={s.limited ? `Cost ${when}` : 'Spent to date'} value={money(s.limited ? s.costR : s.actual, 0)}
+        sub={s.limited ? `${s.costCount} cost entr${s.costCount === 1 ? 'y' : 'ies'} by date · before tax` : `${pctStr(s.spentPct)} of ${money(s.budget, 0)} budget on running projects`}
+        meter={!s.limited && <Meter pct={s.spentPct} budget />}>
+        {s.limited && <Stat label="Spent to date" value={money(s.actual, 0)} note={`${pctStr(s.spentPct)} of ${money(s.budget, 0)} budget on running projects`}>
+          <Meter pct={s.spentPct} budget />
+        </Stat>}
+        <Stat label="Budget left" value={money(s.left, 0)} tone={s.left < 0 ? 'bad' : undefined} />
+        <Stat label="Over budget" value={plural(s.overCount, 'project')} tone={s.overCount ? 'bad' : 'ok'} />
+      </Panel>
     </div>
   );
 }
