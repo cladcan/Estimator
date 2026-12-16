@@ -4,13 +4,13 @@
 import { useMemo, useState } from 'react';
 import { inRange, rangePhrase, type Range } from '@/lib/dashboard';
 import { supabase } from '@/lib/supabase';
-import { clientBalance, installerAgreed, money, r2, toCsv } from '@/lib/calc';
+import { cashPartOf, clientBalance, installerAgreed, installerBalance, money, payHst, r2, toCsv } from '@/lib/calc';
 import { PAY_KINDS, PAY_METHODS, COST_METHODS, type Installer, type InstallerPayment, type Job, type Payment, type Settings } from '@/lib/types';
 import Kpi from '@/components/Kpi';
 import { ArrowDownLeft, ArrowUpRight, CircleDollarSign, Lock } from 'lucide-react';
 
 type JobRow = { id: string; ref: string | null; name: string; client: string | null; started: string | null; contract_total: number };
-type JobMoney = Pick<Job, 'id' | 'tax' | 'cash_agreed' | 'cash_no_hst' | 'holdback_pct'>;
+type JobMoney = Pick<Job, 'id' | 'tax' | 'cash_agreed' | 'cash_all' | 'holdback_pct'>;
 type CostRow = { id: string; job_id: string; name: string; date: string | null; amount: number; tax: number; method: string | null; type: string | null };
 
 const label = (list: { id: string; label: string }[], id: string | null) => list.find(x => x.id === id)?.label || id || '';
@@ -33,15 +33,15 @@ export default function MoneySnapshot({ jobs, jobInfo, data, range, st }: { jobs
     const rateOf = (id: string) => { const j = jobInfo.get(id); return j?.tax != null && j.tax >= 0 && j.tax < 1 ? Number(j.tax) : st.tax_pct / 100; };
     for (const r of jobs.filter(x => x.started)) {
       const j = jobInfo.get(r.id); const rate = rateOf(r.id);
-      const b = clientBalance(Number(r.contract_total), j?.cash_agreed, rate, j?.holdback_pct, pays.filter(p => p.job_id === r.id), !!j?.cash_no_hst);
+      const b = clientBalance(Number(r.contract_total), j ? cashPartOf(j, Number(r.contract_total)) : 0, rate, j?.holdback_pct, pays.filter(p => p.job_id === r.id));
       if (!(Number(r.contract_total) > 0)) continue;
       owing += Math.max(0, b.owing); held += b.holdbackHeld; if (b.owing > 0.005) jobsOwing++;
     }
-    const agreed = r2(ins.reduce((a, i) => a + installerAgreed(i, rateOf(i.job_id)).owed, 0)), paidInst = sum(ips);
+    const instLeft = r2(ins.reduce((a, i) => a + Math.max(0, installerBalance(installerAgreed(i, rateOf(i.job_id)), ips.filter(p => p.installer_id === i.id), rateOf(i.job_id)).left), 0));
     return {
       inR: sum(inR), inRCash: sum(inR.filter(p => p.method === 'cash')), inRCount: inR.length,
       owing: r2(owing), held: r2(held), jobsOwing,
-      outR: sum(outR), outRCash: sum(outR.filter(p => p.method === 'cash')), instLeft: r2(agreed - paidInst),
+      outR: sum(outR), outRCash: sum(outR.filter(p => p.method === 'cash')), instLeft,
     };
   }, [pays, ips, ins, jobInfo, jobs, st, range]);
 
@@ -55,8 +55,8 @@ export default function MoneySnapshot({ jobs, jobInfo, data, range, st }: { jobs
     }
     const job = new Map(jobs.map(j => [j.id, j])); const inst = new Map(ins.map(i => [i.id, i]));
     const rows: (string | number | null)[][] = [];
-    for (const p of pays.filter(x => inRange(x.date, range))) { const j = job.get(p.job_id); rows.push([p.date, 'In', j?.ref ?? '', j?.name ?? '', j?.client ?? '', 'Client payment', label(PAY_KINDS, p.kind), label(PAY_METHODS, p.method), r2(Number(p.amount)), r2(Number(p.hst)), r2(Number(p.amount) - Number(p.hst)), p.ref, p.note]); }
-    for (const p of ips.filter(x => inRange(x.date, range))) { const j = job.get(p.job_id); const i = inst.get(p.installer_id); rows.push([p.date, 'Out', j?.ref ?? '', j?.name ?? '', j?.client ?? '', `Installer: ${[i?.name, i?.company].filter(Boolean).join(', ')}`, 'Installer payment', label(PAY_METHODS, p.method), r2(Number(p.amount)), r2(Number(p.hst)), r2(Number(p.amount) - Number(p.hst)), p.ref, p.note]); }
+    for (const p of pays.filter(x => inRange(x.date, range))) { const j = job.get(p.job_id); rows.push([p.date, 'In', j?.ref ?? '', j?.name ?? '', j?.client ?? '', 'Client payment', label(PAY_KINDS, p.kind), label(PAY_METHODS, p.method), r2(Number(p.amount)), r2(payHst(p)), r2(Number(p.amount) - payHst(p)), p.ref, p.note]); }
+    for (const p of ips.filter(x => inRange(x.date, range))) { const j = job.get(p.job_id); const i = inst.get(p.installer_id); rows.push([p.date, 'Out', j?.ref ?? '', j?.name ?? '', j?.client ?? '', `Installer: ${[i?.name, i?.company].filter(Boolean).join(', ')}`, 'Installer payment', label(PAY_METHODS, p.method), r2(Number(p.amount)), r2(payHst(p)), r2(Number(p.amount) - payHst(p)), p.ref, p.note]); }
     for (const c of costs) { if (!c.method || !ids.has(c.job_id) || !inRange(c.date, range)) continue; const j = job.get(c.job_id); rows.push([c.date, 'Out', j?.ref ?? '', j?.name ?? '', j?.client ?? '', c.name || 'Cost', c.type || 'Cost', label(COST_METHODS, c.method), r2(Number(c.amount) + Number(c.tax)), r2(Number(c.tax)), r2(Number(c.amount)), '', '']); }
     rows.sort((a, b) => String(a[0] || '').localeCompare(String(b[0] || '')));
     const csv = toCsv([['Date', 'In / out', 'Job #', 'Project', 'Client', 'Who / what', 'For', 'Method', 'Amount incl. HST', 'HST', 'Before HST', 'Reference', 'Note'], ...rows]);

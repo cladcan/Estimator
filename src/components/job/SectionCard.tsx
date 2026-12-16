@@ -210,9 +210,11 @@ function LineRow({ v, l, sec, editable, estEditable, phaseAll, jobArea }: { v: J
         <table className="w-full max-w-4xl"><tbody>
           {costs.length > 0 && <tr className="text-[10px] uppercase text-faint"><td className="px-2">Invoice / description</td><td className="px-2">Qty</td><td className="px-2">Rate</td><td className="px-2">Tax</td><td className="px-2 text-right">Pre-tax</td><td className="px-2">Date</td><td className="px-2">Paid by</td>{v.photos && <td className="px-2">Photos</td>}<td /></tr>}
           {costs.map(c => {
-            const split = (p: { qty?: number | null; rate?: number | null; tax_in?: boolean }) => {
+            /** Cash carries no HST: a cost paid in cash counts in full, whatever "incl. HST" says. */
+            const split = (p: { qty?: number | null; rate?: number | null; tax_in?: boolean; method?: string | null }) => {
               const qty = p.qty !== undefined ? p.qty : c.qty, rate = p.rate !== undefined ? p.rate : c.rate, tax_in = p.tax_in ?? c.tax_in;
-              return { ...p, ...costSplit(qty, rate, tax_in, st.tax_pct) };
+              const method = p.method !== undefined ? p.method : c.method;
+              return { ...p, ...costSplit(qty, rate, tax_in && method !== 'cash', st.tax_pct) };
             };
             return (
             <tr key={c.id}>
@@ -220,10 +222,10 @@ function LineRow({ v, l, sec, editable, estEditable, phaseAll, jobArea }: { v: J
               <td className="td w-24"><NumInput value={c.qty} disabled={!editable} placeholder="qty" onChange={qty => api.patchCost(c.id, split({ qty }))} /></td>
               <td className="td w-24"><NumInput value={c.rate} disabled={!editable} placeholder="rate" onChange={rate => api.patchCost(c.id, split({ rate }))} /></td>
               <td className="td w-28 whitespace-nowrap"><label className="flex items-center gap-1 text-xs" title={`On: the amount typed includes ${st.tax_pct}% HST, which is taken out. Off: the amount typed is already before tax.`}>
-                <input type="checkbox" disabled={!editable} checked={!!c.tax_in} onChange={ev => api.patchCost(c.id, split({ tax_in: ev.target.checked }))} />incl. HST</label></td>
+                <input type="checkbox" disabled={!editable || c.method === 'cash'} checked={!!c.tax_in && c.method !== 'cash'} onChange={ev => api.patchCost(c.id, split({ tax_in: ev.target.checked }))} />incl. HST</label></td>
               <td className="td w-32 text-right">{money(tx(Number(c.amount)))}{Number(c.tax) > 0 && <div className="text-[10px] text-muted">+ {money(Number(c.tax))} HST</div>}</td>
               <td className="td w-36"><input className="input" type="date" disabled={!editable} value={c.date || ''} onChange={ev => api.patchCost(c.id, { date: ev.target.value || null })} /></td>
-              <td className="td w-32"><select className="input" disabled={!editable} value={c.method || ''} title="How this cost was paid" onChange={ev => api.patchCost(c.id, { method: ev.target.value || null })}>
+              <td className="td w-32"><select className="input" disabled={!editable} value={c.method || ''} title="How this cost was paid" onChange={ev => api.patchCost(c.id, split({ method: ev.target.value || null }))}>
                 <option value="">—</option>{COST_METHODS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
                 {c.method === 'cash' && v.receiptCostIds && !v.receiptCostIds.has(c.id) && <div className="text-[10px] text-warn">no receipt on file</div>}</td>
               {v.photos && <td className="td"><PaymentPhotos photos={v.photos} link={{ cost_id: c.id }} amount={Number(c.amount) + Number(c.tax || 0)} editable={editable} /></td>}

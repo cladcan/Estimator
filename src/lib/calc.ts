@@ -188,31 +188,48 @@ export const hstOf = (gross: unknown, rate: number) => (rate > 0 ? r2(z(gross) *
 
 type PayLike = { amount: number | null; hst?: number | null; method: string; kind?: string };
 
+/** The part of a job's price (before HST) agreed in cash: the whole price when it is all cash. */
+export const cashPartOf = (job: { cash_all?: boolean | null; cash_agreed?: number | null }, contract: number) => (job.cash_all ? contract : z(job.cash_agreed));
+
+/** Cash carries no HST: the HST part of a payment, zero when it was paid in cash. */
+export const payHst = (p: { hst?: number | null; method?: string | null }) => (p.method === 'cash' ? 0 : z(p.hst));
+/** The HST part to store for a payment of gross, by method: none in cash, else worked out at rate. */
+export const hstForMethod = (gross: unknown, method: string | null | undefined, rate: number) => (method === 'cash' ? 0 : hstOf(gross, rate));
+
 /**
  * Where a project stands with the client.
- * contract is the price before HST (contract + issued client change orders). cashAgreed is the part
- * of that price, before HST, the client agreed to pay in cash. HST applies to both parts alike,
- * unless cashNoHst is set: then the cash part is taken as agreed, with no HST added to it.
- * Holdback is held on the whole price with HST and comes back as payments of kind 'holdback'.
+ * contract is the price before HST (contract + issued client change orders). Cash carries no HST:
+ * a cash payment counts in full against the price, any other payment counts less its HST part.
+ * cashAgreed is the part of the price, before HST, the client agreed to pay in cash (no HST on it).
+ * What is still owing is the price not yet covered, with HST added to the part not expected in cash.
+ * Holdback is held on what the job comes to and comes back as payments of kind 'holdback'.
  */
-export function clientBalance(contract: number, cashAgreed: number | null | undefined, rate: number, holdbackPct: number | null | undefined, payments: PayLike[], cashNoHst = false) {
+export function clientBalance(contract: number, cashAgreed: number | null | undefined, rate: number, holdbackPct: number | null | undefined, payments: PayLike[]) {
   const pre = Math.max(0, z(contract));
   const cashPre = Math.min(pre, Math.max(0, z(cashAgreed)));
-  const cashTotal = r2(cashNoHst ? cashPre : cashPre * (1 + rate));
-  const otherTotal = r2((pre - cashPre) * (1 + rate));
-  const total = r2(cashTotal + otherTotal);
   const sum = (ps: PayLike[], f: (p: PayLike) => number) => r2(ps.reduce((a, p) => a + f(p), 0));
   const cash = payments.filter(p => p.method === 'cash'), other = payments.filter(p => p.method !== 'cash');
   const received = sum(payments, p => z(p.amount)), receivedCash = sum(cash, p => z(p.amount)), receivedOther = sum(other, p => z(p.amount));
-  const hstCollected = sum(payments, p => z(p.hst));
+  const hstCollected = sum(payments, payHst);
+  const leftPre = r2(pre - (received - hstCollected));
+  const cashLeft = r2(cashPre - receivedCash);
+  const cashDue = leftPre > 0 ? Math.min(Math.max(0, cashLeft), leftPre) : 0;
+  const otherLeft = leftPre > 0 ? r2((leftPre - cashDue) * (1 + rate)) : 0;
+  const owing = leftPre > 0 ? r2(cashDue + otherLeft) : leftPre;
+  const total = r2(received + owing);
+  const hstTotal = r2(hstCollected + (leftPre > 0 ? (leftPre - cashDue) * rate : 0));
   const holdback = r2(total * Math.max(0, z(holdbackPct)) / 100);
   const holdbackReleased = sum(payments.filter(p => p.kind === 'holdback'), p => z(p.amount));
-  const owing = r2(total - received);
   const holdbackHeld = r2(Math.max(0, holdback - holdbackReleased));
   return {
-    total, hstTotal: r2(total - pre), cashTotal, otherTotal,
+    /** What the job comes to: received so far plus what is still owing. */
+    total, hstTotal,
+    /** The price split as agreed: the cash part (no HST) and the rest with HST. */
+    cashTotal: r2(cashPre), otherTotal: r2((pre - cashPre) * (1 + rate)),
     received, receivedCash, receivedOther, hstCollected,
-    cashLeft: r2(cashTotal - receivedCash), otherLeft: r2(otherTotal - receivedOther),
+    /** Price before HST not yet covered by payments. */
+    leftPre,
+    cashLeft, otherLeft,
     owing, holdback, holdbackReleased, holdbackHeld,
     /** What the client owes now, leaving out holdback they are still allowed to keep. */
     dueNow: r2(Math.max(0, owing - holdbackHeld)),
@@ -221,23 +238,36 @@ export function clientBalance(contract: number, cashAgreed: number | null | unde
 
 /**
  * What an installer's agreed amount comes to with HST.
- * HST applies only when the installer charges it (has an HST #). Then the agreed amount is taken as
- * before HST and HST is added at rate, unless taxIn says the agreed amount already includes HST.
+ * agreed is the whole amount agreed; agreed_cash is the part of it to be paid in cash (all of it when cash_all),
+ * which never carries HST.
+ * HST applies to the rest only when the installer charges it (has an HST #). The rest is taken as before HST
+ * and HST is added at rate, unless agreed_tax_in says the agreed amount already includes HST on the rest.
  */
-export function installerAgreed(ins: { agreed: number | null | undefined; agreed_tax_in?: boolean | null; hst_no?: string | null }, rate: number) {
+export function installerAgreed(ins: { agreed: number | null | undefined; agreed_cash?: number | null; cash_all?: boolean | null; agreed_tax_in?: boolean | null; hst_no?: string | null }, rate: number) {
   const typed = z(ins.agreed), charges = !!(ins.hst_no && ins.hst_no.trim()) && rate > 0;
-  if (!charges) return { typed, pre: typed, hst: 0, owed: typed, charges };
-  if (ins.agreed_tax_in) { const hst = hstOf(typed, rate); return { typed, pre: r2(typed - hst), hst, owed: typed, charges }; }
-  const hst = r2(typed * rate);
-  return { typed, pre: typed, hst, owed: r2(typed + hst), charges };
+  const cash = r2(Math.min(Math.max(0, ins.cash_all ? typed : z(ins.agreed_cash)), Math.max(0, typed)));
+  const rest = r2(typed - cash);
+  if (!charges) return { typed, cash, pre: typed, hst: 0, owed: typed, charges };
+  if (ins.agreed_tax_in) { const hst = hstOf(rest, rate); return { typed, cash, pre: r2(typed - hst), hst, owed: typed, charges }; }
+  const hst = r2(rest * rate);
+  return { typed, cash, pre: typed, hst, owed: r2(typed + hst), charges };
 }
 
-/** Where a job stands with one installer: owed is the agreed amount with HST (see installerAgreed), paid includes HST, left = owed - paid. */
-export function installerBalance(owed: number | null | undefined, payments: PayLike[]) {
+/**
+ * Where a job stands with one installer. Payments count against the agreed amount before HST
+ * (cash in full, others less their HST part). Of what is left, the cash part still due has no HST;
+ * the rest gets HST added if the installer charges it.
+ */
+export function installerBalance(ag: { pre: number; owed: number; charges: boolean; cash?: number }, payments: PayLike[], rate: number) {
   const paid = r2(payments.reduce((a, p) => a + z(p.amount), 0));
   const paidCash = r2(payments.filter(p => p.method === 'cash').reduce((a, p) => a + z(p.amount), 0));
-  const hst = r2(payments.reduce((a, p) => a + z(p.hst), 0));
-  return { agreed: z(owed), paid, paidCash, hst, left: r2(z(owed) - paid) };
+  const hst = r2(payments.reduce((a, p) => a + payHst(p), 0));
+  const leftPre = r2(ag.pre - (paid - hst));
+  const cashLeft = r2(z(ag.cash) - paidCash);
+  const cashDue = leftPre > 0 ? Math.min(Math.max(0, cashLeft), leftPre) : 0;
+  const otherLeft = leftPre > 0 ? r2((leftPre - cashDue) * (ag.charges ? 1 + rate : 1)) : 0;
+  const left = leftPre > 0 ? r2(cashDue + otherLeft) : leftPre;
+  return { agreed: ag.owed, paid, paidCash, hst, left, cashLeft: r2(cashDue), otherLeft };
 }
 
 /** Quote a value for a CSV cell. */
@@ -248,13 +278,16 @@ export const toCsv = (rows: unknown[][]) => rows.map(r => r.map(csvCell).join(',
  * Money paid out for a job that is not already in its cost entries, before HST:
  *  - every payment to an installer (amount less its HST part);
  *  - every received invoice marked paid that is not matched to a cost entry, the design cost or an installer.
+ * Payments to installers are only tracked, not counted, when the job already has install labour entered on its
+ * lines (installLabour > 0): that labour is the installation cost. installersPaid is what was paid either way.
  * Together with the cost entries (and line actuals) and the design cost, this is the job's actual cost.
  * Matched invoices are left out: what they match is counted already.
  */
 type InvLike = { direction: string; status: string; amount: number | null; cost_id: string | null; for_design: boolean | null; installer_id: string | null };
 export const countsFromInvoice = (i: InvLike) => i.direction === 'received' && i.status === 'paid' && !i.cost_id && !i.for_design && !i.installer_id;
-export function paidOutside(instPays: { amount: number | null; hst?: number | null }[], invoices: InvLike[]) {
-  const installers = r2(instPays.reduce((a, p) => a + z(p.amount) - z(p.hst), 0));
+export function paidOutside(instPays: { amount: number | null; hst?: number | null; method?: string | null }[], invoices: InvLike[], installLabour = 0) {
+  const installersPaid = r2(instPays.reduce((a, p) => a + z(p.amount) - payHst(p), 0));
+  const installers = installLabour > 0.005 ? 0 : installersPaid;
   const invs = r2(invoices.filter(countsFromInvoice).reduce((a, i) => a + z(i.amount), 0));
-  return { installers, invoices: invs, total: r2(installers + invs) };
+  return { installers, installersPaid, invoices: invs, total: r2(installers + invs) };
 }

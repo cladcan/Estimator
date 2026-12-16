@@ -5,7 +5,8 @@
 // One that is marked paid and not matched counts in the actual cost by itself (before HST), so every payment
 // for the job is counted, and none twice.
 import { useMemo, useState } from 'react';
-import { clientBalance, countsFromInvoice, money, r2 } from '@/lib/calc';
+import CashSplit from '@/components/CashSplit';
+import { cashPartOf, clientBalance, countsFromInvoice, money, r2 } from '@/lib/calc';
 import { INVOICE_KINDS, INVOICE_STATUSES, type Cost, type Invoice, type InvoiceDir, type InvoiceKind, type InvoiceStatus, type Job, type Line } from '@/lib/types';
 import type { useMoney } from '@/hooks/useMoney';
 import PaymentPhotos from '@/components/job/PaymentPhotos';
@@ -41,7 +42,7 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
   const rows = tab === 'sent' ? sent : received;
 
   // Sent: what the client has been invoiced against the price and what they have paid.
-  const b = clientBalance(contractTotal, job.cash_agreed, rate, job.holdback_pct, m.payments, !!job.cash_no_hst);
+  const b = clientBalance(contractTotal, cashPartOf(job, contractTotal), rate, job.holdback_pct, m.payments);
   const invoiced = sum(sent.filter(live));
   const unpaidSent = sum(sent.filter(i => i.status === 'unpaid' || i.status === 'partial'));
   // Received: what has come in, what is still to pay, and what is not yet in the actual cost.
@@ -55,9 +56,12 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
   const costLabel = (c: Cost) => `${c.date || ''} · ${c.name || lineName.get(c.line_id) || 'Cost'} · ${money(Number(c.amount) || 0)}`;
   const parties = [...new Set([...received.map(i => i.party), ...costs.map(c => c.name)].filter(Boolean) as string[])].sort();
 
-  const hstFor = (inv: Invoice, amount: number | null) => {
+  /** HST on an invoice: none on the part paid in cash (all of it when all cash), none from an installer with no HST #. */
+  const hstFor = (inv: Invoice, amount: number | null, split: { all?: boolean | null; cash?: number | null } = { all: inv.cash_all, cash: inv.cash_part }) => {
     if (inv.kind === 'installer' && inv.installer_id) { const ins = m.installers.find(x => x.id === inv.installer_id); if (ins && !ins.hst_no) return 0; }
-    return r2(Number(amount || 0) * rate);
+    if (split.all) return 0;
+    const taxed = Math.max(0, Number(amount || 0) - Math.max(0, Number(split.cash || 0)));
+    return r2(taxed * rate);
   };
   const setStatus = (i: Invoice, status: InvoiceStatus) => api.patchInvoice(i.id, { status, paid_date: status === 'paid' ? i.paid_date || today() : status === 'unpaid' ? null : i.paid_date });
   const setKind = (i: Invoice, kind: InvoiceKind) => api.patchInvoice(i.id, { kind, installer_id: kind === 'installer' ? i.installer_id : null, for_design: kind === 'designer' ? i.for_design : false });
@@ -71,7 +75,7 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
   const head = <tr className="text-left text-muted">
     <th className="py-1 pr-2">Date</th>
     {tab === 'received' && <th className="pr-2">From</th>}
-    <th className="pr-2">Invoice #</th><th className="pr-2">Before HST</th><th className="pr-2">HST</th><th className="pr-2 text-right">Total</th>
+    <th className="pr-2">Invoice #</th><th className="pr-2">Before HST</th>{tab === 'received' && <th className="pr-2" title="Paid with HST, in cash (no HST), or part cash">Paid how</th>}<th className="pr-2">HST</th><th className="pr-2 text-right">Total</th>
     {tab === 'sent' && <th className="pr-2">Due</th>}
     <th className="pr-2">Status</th><th className="pr-2">Paid on</th>
     {tab === 'received' && <th className="pr-2" title="Where this invoice is already counted in the job's actual cost">Counted in cost as</th>}
@@ -120,6 +124,7 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
               </span></td>}
               <td className="pr-2"><TextInput className="w-28" value={i.number} disabled={!can} onChange={v => api.patchInvoice(i.id, { number: v || null })} /></td>
               <td className="pr-2"><NumInput className="w-28" value={i.amount} disabled={!can} onChange={v => api.patchInvoice(i.id, { amount: v ?? 0, hst: hstFor(i, v) })} /></td>
+              {tab === 'received' && <td className="pr-2"><CashSplit compact all={i.cash_all} cash={i.cash_part} disabled={!can} cashLabel="Cash" onChange={p => api.patchInvoice(i.id, { cash_all: p.all, cash_part: p.cash, hst: hstFor(i, i.amount, p) })} /></td>}
               <td className="pr-2"><NumInput className="w-24" value={i.hst} disabled={!can} onChange={v => api.patchInvoice(i.id, { hst: v ?? 0 })} /></td>
               <td className="pr-2 text-right font-medium whitespace-nowrap">{money(total(i))}</td>
               {tab === 'sent' && <td className="pr-2"><input type="date" className="input w-36" disabled={!can} value={i.due_date || ''} onChange={e => api.patchInvoice(i.id, { due_date: e.target.value || null })} /></td>}
@@ -143,7 +148,7 @@ export default function InvoicesPanel({ job, contractTotal, rate, editable, mone
           : 'No invoices received yet. Add every invoice from suppliers, installers, designers or anyone else, with a photo or PDF of it.'}</div>}
         <div className="text-xs text-muted">{tab === 'sent'
           ? <>Type the amount before HST; the HST is worked out at this job&apos;s {r2(rate * 100)}% rate and can be changed. Money received is still recorded under Client payments.</>
-          : <>A received invoice marked paid counts in the actual cost, before HST. If its cost is already entered on a line (or as the design cost), pick it under &ldquo;Counted in cost as&rdquo; so it is not counted twice. An installer&apos;s invoice is counted through the payments made to that installer.</>}</div>
+          : <>A received invoice marked paid counts in the actual cost, before HST. If its cost is already entered on a line (or as the design cost), pick it under &ldquo;Counted in cost as&rdquo; so it is not counted twice. An installer&apos;s invoice is counted through the payments made to that installer. Under &ldquo;Paid how&rdquo;, pick Cash or Mix when all or part of it was paid in cash: there is no HST on that part.</>}</div>
       </>}
     </div>
   );

@@ -164,7 +164,9 @@ export default function JobPage() {
   const marginBase = started ? calc.contractTotal : calc.pr.Q;
   // Actual cost: cost entries and line actuals (with the design cost, from useJob), plus what was paid to installers
   // and paid invoices not matched to a cost entry, all before HST. Counted once the job has started.
-  const outside = paidOutside(money$.m.instPays, money$.m.invoices);
+  const installLabour = r2(d.lines.filter(l => l.kind === 'item' && l.type === 'Labour' && INSTALL_KINDS.includes((d.sections.find(s => s.id === l.section_id)?.lib || '').toLowerCase()))
+    .reduce((a, l) => a + (calc.act.get(l.id)?.amount ?? 0), 0));
+  const outside = paidOutside(money$.m.instPays, money$.m.invoices, installLabour);
   const actual = started ? r2(calc.actual + outside.total) : calc.actual;
   const design = started ? Number(job.design_fee || 0) : 0;
   const onLines = r2(calc.actual - design);
@@ -172,9 +174,6 @@ export default function JobPage() {
     onLines && `${money(tx(onLines), 0)} costs`, outside.installers && `${money(tx(outside.installers), 0)} installers`,
     design && `${money(tx(design), 0)} design`, outside.invoices && `${money(tx(outside.invoices), 0)} paid invoices`,
   ].filter(Boolean) as string[] : [];
-  // Labour entered on install sections: if those are the same installer payments, they would count twice.
-  const installLabour = r2(d.lines.filter(l => l.kind === 'item' && l.type === 'Labour' && INSTALL_KINDS.includes((d.sections.find(s => s.id === l.section_id)?.lib || '').toLowerCase()))
-    .reduce((a, l) => a + (calc.act.get(l.id)?.amount ?? 0), 0));
   const usedPct = budgetNow ? actual / budgetNow * 100 : 0;
   const coName = openCO ? coLabel(d.cos, openCO.id) : '';
   const stage = !started ? { t: 'Estimating', c: 'badge-blue' } : openCO ? { t: `${coName} open`, c: 'badge-violet' } : { t: 'Project', c: 'badge-green' };
