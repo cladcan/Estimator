@@ -1,6 +1,7 @@
 'use client';
 // The installer directory: each installer once, with contact, expertise, HST #, WSIB # and the current WSIB
 // certificate with its expiry date. Jobs pick their installers from here instead of typing them again.
+import Breadcrumb from '@/components/Breadcrumb';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
@@ -43,7 +44,7 @@ export default function InstallersPage() {
 
   return (
     <div className="space-y-4 max-w-6xl">
-      <section className="hero hero-slim"><div className="hero-head"><h1 className="hero-title">Installers</h1><p className="hero-sub">Everyone who installs for you, kept once: contact, expertise, HST # and WSIB clearance. Jobs pick installers from this list.</p></div></section>
+      <section className="hero hero-slim"><div className="hero-head space-y-2 pt-1"><Breadcrumb items={[{ label: 'Installers' }]} /><div><h1 className="hero-title">Installers</h1><p className="hero-sub">Everyone who installs for you, kept once: contact, expertise, HST # and WSIB clearance. Jobs pick installers from this list.</p></div></div></section>
       {needsSetup && <div className="card text-sm text-warn">{DIRECTORY_SETUP}</div>}
       {error && <div className="text-sm text-bad">{error}</div>}
       {busy && <div className="text-sm text-ink2">{busy}</div>}

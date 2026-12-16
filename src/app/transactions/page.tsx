@@ -3,7 +3,7 @@
 // The date range is the same one the Jobs home uses, so the two pages stay in step.
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import Link from 'next/link';
+import Breadcrumb from '@/components/Breadcrumb';
 import { supabase } from '@/lib/supabase';
 import type { Job } from '@/lib/types';
 import { inRange, isLimited, makeRange, matches, RANGE_KEY, type Range } from '@/lib/dashboard';
@@ -53,10 +53,10 @@ function Transactions() {
   return (
     <div className="space-y-4">
       <section className="hero hero-slim space-y-4">
-        <div className="hero-head flex flex-wrap items-end gap-2 pt-2 pb-1">
-          <div className="mr-auto"><h1 className="hero-title">Transactions</h1>
+        <div className="hero-head space-y-2 pt-1 pb-1">
+          <Breadcrumb items={[{ label: 'Transactions' }]} />
+          <div><h1 className="hero-title">Transactions</h1>
             <p className="hero-sub">Every cost, client payment and installer payment, newest first</p></div>
-          <Link href="/" className="btn">← Jobs dashboard</Link>
         </div>
         <DashFilter q={q} setQ={setQ} range={range} setRange={setRange} found={found.length} total={all.length} />
       </section>
